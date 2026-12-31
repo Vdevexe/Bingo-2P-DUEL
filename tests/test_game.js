@@ -197,7 +197,7 @@ async function runTests() {
 
     activeSocket.emit('call_number', { roomCode, number: num });
     const updatedState = await callPromise;
-    console.log(`Called ${num}. P1 lines: ${updatedState.me.lineCount}, Opponent lines: ${updatedState.opponent.lineCount}`);
+    console.log(`Called ${num}. P1 lines: ${updatedState.me.lineCount}, Opponent progress hidden: ${updatedState.opponent.lineCount === 0 && updatedState.opponent.completedLines.length === 0}`);
   }
 
   // 6. Test Win Condition

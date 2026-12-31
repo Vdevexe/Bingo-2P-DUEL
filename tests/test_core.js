@@ -285,16 +285,28 @@ async function run() {
       if (new Set(called).size !== called.length) linesOk = false;
       const mine = a._state.players.find((p) => p.id === aliceId).lineCount;
       const theirs = a._state.players.find((p) => p.id === bobId).lineCount;
-      if (mine !== countLines(gridA, called) || theirs !== countLines(gridB, called)) {
+      // Own progress is always visible; opponent progress is hidden during
+      // play and revealed only in the gameover state for the result screen.
+      const expectedTheirs = a._state.status === 'gameover' ? countLines(gridB, called) : 0;
+      if (
+        mine !== countLines(gridA, called) ||
+        theirs !== expectedTheirs ||
+        a._state.opponent.lineCount !== expectedTheirs ||
+        (a._state.status !== 'gameover' && a._state.opponent.completedLines.length !== 0)
+      ) {
         linesOk = false;
-        console.log(`  line mismatch after ${JSON.stringify(called)}: server ${mine}/${theirs}, expected ${countLines(gridA, called)}/${countLines(gridB, called)}`);
+        console.log(`  line mismatch after ${JSON.stringify(called)}: server ${mine}/${theirs}, expected ${countLines(gridA, called)}/${expectedTheirs} (${a._state.status})`);
       }
       await sleep(20);
     }
     await sleep(250);
-    check('line counts match independent counter every step', linesOk);
+    check('own line count matches; opponent progress hidden until gameover', linesOk);
     check('turns strictly alternate', turnsOk);
     check('property game finished', Boolean(gameOver));
+    check('both line counts revealed at gameover',
+      a._state.me.lineCount === countLines(gridA, a._state.calledNumbers) &&
+      a._state.opponent.lineCount === countLines(gridB, a._state.calledNumbers),
+      JSON.stringify({ me: a._state.me.lineCount, opponent: a._state.opponent.lineCount }));
     const winner1 = gameOver.winnerId;
     const loser1 = winner1 === aliceId ? bobId : aliceId;
     check('matchScore increments winner exactly once',

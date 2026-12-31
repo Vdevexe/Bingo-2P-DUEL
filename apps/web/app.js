@@ -345,7 +345,7 @@ function clearToasts() {
   if (container) container.innerHTML = '';
 }
 
-function showToast(title, message, type = 'info', duration = 3500) {
+function showToast(title, message, type = 'info', duration = 1200) {
   const container = document.getElementById('toast-container');
   if (!container) return;
   // Never stack: a single toast, so it cannot cover board/footer controls.
@@ -388,6 +388,12 @@ const screens = {
   result: document.getElementById('screen-result'),
 };
 
+let currentView = 'home';
+let historyGuardActive = false;
+let exitConfirmOpen = false;
+let exitConfirmOnYes = null;
+let exitConfirmReturnFocus = null;
+
 function switchView(viewName) {
   if (viewName === 'result') clearToasts();
   if (viewName !== 'result' && confetti) confetti.stop();
@@ -405,9 +411,164 @@ function switchView(viewName) {
 
   if (screens[viewName]) {
     screens[viewName].classList.add('active');
+  }
+  currentView = viewName;
+  // Game ended / left while the modal was up: it no longer applies.
+  if ((viewName === 'home' || viewName === 'result') && exitConfirmOpen) {
+    closeExitConfirm(false);
+  } else if (exitConfirmOpen) {
+    refreshExitConfirmCopy();
+  }
+  updateHistoryGuard(viewName);
+}
 
+// --------------------------------------------------------------------------
+// Exit confirmation: Back (browser / Android hardware) in lobby or game
+// asks first, so a mistouch never throws the player out of a match.
+// --------------------------------------------------------------------------
+function exitConfirmCopy() {
+  const inGame = currentView === 'game' || state.roomState?.status === 'playing';
+  return inGame
+    ? {
+        title: 'Exit Game?',
+        text: 'Are you sure you want to leave this match? Your opponent will win the game.',
+        yes: 'YES, EXIT',
+        no: 'NO, KEEP PLAYING',
+      }
+    : {
+        title: 'Leave Room?',
+        text: 'Are you sure you want to leave this room?',
+        yes: 'YES, LEAVE',
+        no: 'NO, STAY',
+      };
+}
+
+function refreshExitConfirmCopy() {
+  const copy = exitConfirmCopy();
+  document.getElementById('exit-confirm-title').textContent = copy.title;
+  document.getElementById('exit-confirm-text').textContent = copy.text;
+  document.getElementById('exit-confirm-yes').textContent = copy.yes;
+  document.getElementById('exit-confirm-no').textContent = copy.no;
+}
+
+function openExitConfirm(onYes) {
+  if (exitConfirmOpen) return; // repeated Back presses keep asking
+  exitConfirmOpen = true;
+  exitConfirmOnYes = onYes || leaveRoomToHome;
+  exitConfirmReturnFocus = document.activeElement;
+  refreshExitConfirmCopy();
+  document.getElementById('exit-confirm-overlay').hidden = false;
+  // Safe default against mistouch: focus the stay option.
+  document.getElementById('exit-confirm-no').focus();
+}
+
+function closeExitConfirm(restoreFocus = true) {
+  if (!exitConfirmOpen) return;
+  exitConfirmOpen = false;
+  exitConfirmOnYes = null;
+  document.getElementById('exit-confirm-overlay').hidden = true;
+  if (restoreFocus && exitConfirmReturnFocus?.focus) {
+    exitConfirmReturnFocus.focus();
+  }
+  exitConfirmReturnFocus = null;
+}
+
+function leaveRoomToHome() {
+  if (state.socket && state.currentRoomCode) {
+    state.socket.emit('leave_room', { roomCode: state.currentRoomCode });
+  }
+  clearSession();
+  state.currentRoomCode = null;
+  state.roomState = null;
+  switchView('home');
+}
+
+function updateHistoryGuard(viewName) {
+  try {
+    if (viewName === 'lobby' || viewName === 'game') {
+      const entry = { bingoGuard: true, bingoView: viewName };
+      if (historyGuardActive) {
+        history.replaceState(entry, '', window.location.href);
+      } else {
+        history.pushState(entry, '', window.location.href);
+        historyGuardActive = true;
+      }
+    } else if (historyGuardActive) {
+      // Result/home: neutralise the guard entry so Back is free again.
+      history.replaceState(
+        { bingoGuard: false, bingoView: viewName }, '', window.location.href);
+      historyGuardActive = false;
+    } else if (viewName === 'home' && !history.state?.bingoView) {
+      history.replaceState({ bingoView: 'home' }, '', window.location.href);
+    }
+  } catch (_) { /* history unavailable (e.g. sandboxed frame): modal still works via buttons */ }
+}
+
+function handleBackPress() {
+  if (exitConfirmOpen) return; // keep asking; never escape past the modal
+  if (currentView === 'lobby' || currentView === 'game') {
+    sounds.click();
+    openExitConfirm(leaveRoomToHome);
+  } else if (currentView === 'result') {
+    leaveRoomToHome(); // match already over: straight to main menu
   }
 }
+
+window.addEventListener('popstate', () => {
+  if (currentView === 'lobby' || currentView === 'game') {
+    // The guard entry was popped: restore it so the next Back asks again,
+    // whether the player taps NO or keeps pressing Back with modal open.
+    historyGuardActive = false;
+    updateHistoryGuard(currentView);
+    handleBackPress();
+  } else if (currentView === 'result') {
+    handleBackPress();
+  } else {
+    // Home: this Back popped our neutral entry; continue leaving the page.
+    history.back();
+  }
+});
+
+// Android hardware back inside Capacitor (guarded: no-op on plain web).
+try {
+  const capApp = window.Capacitor?.Plugins?.App;
+  if (capApp?.addListener) {
+    capApp.addListener('backButton', () => {
+      if (currentView === 'home' && !exitConfirmOpen) {
+        capApp.exitApp?.();
+      } else {
+        handleBackPress();
+      }
+    });
+  }
+} catch (_) { /* not running under Capacitor */ }
+
+document.getElementById('exit-confirm-no').addEventListener('click', () => {
+  sounds.click();
+  closeExitConfirm();
+});
+document.getElementById('exit-confirm-yes').addEventListener('click', () => {
+  sounds.click();
+  const onYes = exitConfirmOnYes;
+  closeExitConfirm(false);
+  if (onYes) onYes();
+});
+document.getElementById('exit-confirm-overlay').addEventListener('click', (e) => {
+  if (e.target.id === 'exit-confirm-overlay') closeExitConfirm(); // backdrop = stay
+});
+document.addEventListener('keydown', (e) => {
+  if (!exitConfirmOpen) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeExitConfirm();
+  } else if (e.key === 'Tab') {
+    // Focus trap: cycle between the two choices.
+    e.preventDefault();
+    const yes = document.getElementById('exit-confirm-yes');
+    const no = document.getElementById('exit-confirm-no');
+    (document.activeElement === no ? yes : no).focus();
+  }
+});
 
 // ==========================================================================
 // 7. SETUP PHASE LOGIC
@@ -573,8 +734,9 @@ function updateSetupStatusUI() {
   const filledCount = countPlacedCells();
 
   if (nextNumBadge) {
-    document.getElementById('next-label').hidden = state.isReady;
-    nextNumBadge.textContent = state.setupNextNum <= 25 ? state.setupNextNum : 'DONE';
+    document.getElementById('next-label').hidden = false;
+    nextNumBadge.textContent = state.setupNextNum <= 25 ? state.setupNextNum : 1;
+    nextNumBadge.closest('.next-num-pill')?.classList.toggle('ready', state.isReady);
   }
 
   if (instruction) {
@@ -590,7 +752,7 @@ function updateSetupStatusUI() {
   if (meStatus) {
     if (state.isReady) {
       meStatus.className = 'player-badge badge-green';
-      meStatus.textContent = 'READY ✓';
+      meStatus.textContent = '✓ READY';
     } else {
       meStatus.className = 'player-badge badge-orange';
       meStatus.textContent = `${filledCount}/25 FILLED`;
@@ -670,11 +832,11 @@ function renderGameBoard() {
   if (turnBanner && turnText) {
     if (isMyTurn) {
       turnBanner.className = 'card turn-banner my-turn tilt-left';
-      turnText.textContent = 'Your turn! Call a number';
+      turnText.textContent = 'YOUR TURN! CALL A NUMBER';
     } else {
       const oppName = state.roomState.opponent ? state.roomState.opponent.name : 'Opponent';
       turnBanner.className = 'card turn-banner opp-turn tilt-right';
-      turnText.textContent = `${oppName}’s turn · Waiting`;
+      turnText.textContent = `${oppName}’s turn... Waiting`;
     }
   }
 
@@ -685,14 +847,15 @@ function renderGameBoard() {
 function updateBingoLettersProgress() {
   if (!state.roomState) return;
 
-  for (const [key, player] of [['my', state.roomState.me], ['opp', state.roomState.opponent]]) {
-    const count = Math.min(5, player?.lineCount || 0);
-    document.getElementById(`game-${key}-name`).textContent = player?.name || 'Guest';
-    document.getElementById(`game-${key}-lines-count`).textContent = `${count}/5`;
-    document.querySelectorAll(`#${key}-bingo-letters .bingo-tile`).forEach((tile, index) => {
-      tile.classList.toggle('struck', index < count);
-    });
-  }
+  // During play, show only the current player's progress. Both players'
+  // line counts are revealed side by side on the result screen.
+  const player = state.roomState.me;
+  const count = Math.min(5, player?.lineCount || 0);
+  document.getElementById('game-my-name').textContent = player?.name || 'Guest';
+  document.getElementById('game-my-lines-count').textContent = `${count}/5`;
+  document.querySelectorAll('#my-bingo-letters .bingo-tile').forEach((tile, index) => {
+    tile.classList.toggle('struck', index < count);
+  });
 }
 
 function callNumber(num) {
@@ -725,12 +888,13 @@ function renderResultScreen(firstRender) {
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) confetti.fire(120);
     }
     heroCard.className = 'card result-card bg-green tilt-left';
-    emoji.textContent = '🏆';
+    emoji.innerHTML = '<svg viewBox="0 0 96 76" aria-hidden="true"><g stroke="#16130f" stroke-width="4" stroke-linecap="round"><path d="M6 16l10 5M4 34h11M10 52l9-6M90 16l-10 5M92 34H81M86 52l-9-6"/></g><path d="M30 6h36v20a18 18 0 0 1-36 0z" fill="#ffc61a" stroke="#16130f" stroke-width="4" stroke-linejoin="round"/><path d="M30 11H17a13 13 0 0 0 16 15M66 11h13a13 13 0 0 1-16 15" fill="none" stroke="#16130f" stroke-width="5" stroke-linecap="round"/><path d="M48 44v7M35 70h26M39 51h18l3 19H36z" fill="#ffc61a" stroke="#16130f" stroke-width="4" stroke-linejoin="round"/><path d="M48 14l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z" fill="#fff"/></svg>'; emoji.classList.remove('result-ball');
     title.textContent = 'BINGO! YOU WON!';
   } else {
     if (firstRender) sounds.defeat();
     heroCard.className = 'card result-card bg-pink tilt-right';
-    emoji.textContent = '💔';
+    emoji.textContent = state.roomState.lastCalled ? state.roomState.lastCalled.number : '●';
+    emoji.classList.add('result-ball');
     title.textContent = state.roomState.opponent.name + ' wins!';
   }
 
@@ -738,8 +902,10 @@ function renderResultScreen(firstRender) {
   reason.textContent = me.lineCount >= 5 && opponent.lineCount >= 5 && lastCalled
     ? `Both reached 5. ${lastCalled.callerName} called ${lastCalled.number}, so the caller wins.`
     : state.roomState.winReason;
-  document.getElementById('match-score').textContent =
-    `Match score   •   ${me.name}  ${matchScore[me.id]} – ${matchScore[opponent.id]}  ${opponent.name}`;
+  document.getElementById('result-my-name').textContent = me.name;
+  document.getElementById('result-opp-name').textContent = opponent.name;
+  document.getElementById('match-score').innerHTML =
+    `<span>MATCH SCORE</span><span class="match-pill mine">${escapeHTML(me.name)} ${matchScore[me.id]}</span><span>–</span><span class="match-pill theirs">${escapeHTML(opponent.name)} ${matchScore[opponent.id]}</span>`;
   myLinesScore.textContent = `${Math.min(5, state.roomState.me?.lineCount || 0)} / 5`;
   oppLinesScore.textContent = `${Math.min(5, state.roomState.opponent?.lineCount || 0)} / 5`;
 
@@ -751,15 +917,19 @@ function renderResultScreen(firstRender) {
 
   if (opponent.departed) {
     rematchBtn.disabled = true;
-    rematchBtn.textContent = 'Player left';
+    rematchBtn.textContent = 'PLAYER LEFT';
     rematchText.textContent = 'Invite a new player with code ' + state.currentRoomCode;
   } else if (myAccepted && !oppAccepted) {
+    heroCard.className = 'card result-card bg-blue tilt-left';
+    emoji.innerHTML = '<svg viewBox="0 0 80 64" aria-hidden="true"><rect x="8" y="8" width="42" height="42" rx="7" fill="#fff" stroke="#16130f" stroke-width="3"/><g fill="#4da3ff"><rect x="15" y="15" width="8" height="8" rx="2"/><rect x="26" y="15" width="8" height="8" rx="2"/><rect x="37" y="15" width="8" height="8" rx="2"/><rect x="15" y="26" width="8" height="8" rx="2"/><rect x="26" y="26" width="8" height="8" rx="2"/><rect x="37" y="26" width="8" height="8" rx="2"/><rect x="15" y="37" width="8" height="8" rx="2"/><rect x="26" y="37" width="8" height="8" rx="2"/></g><circle cx="56" cy="38" r="9" fill="#2f7fe0" stroke="#16130f" stroke-width="3"/><path d="M40 60c2-8 8-12 16-12s14 4 16 12z" fill="#2f7fe0" stroke="#16130f" stroke-width="3"/></svg>'; emoji.classList.remove('result-ball');
+    title.textContent = opponent.name + "'s board";
+    reason.textContent = 'Waiting for rematch… ' + reason.textContent;
     rematchBtn.disabled = true;
-    rematchBtn.textContent = 'Waiting…';
+    rematchBtn.textContent = '◌ WAITING…';
     rematchText.textContent = 'Waiting for your opponent';
   } else {
     rematchBtn.disabled = false;
-    rematchBtn.textContent = '↻ Rematch';
+    rematchBtn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3v5h-5"/></svg> REMATCH';
     if (oppAccepted) {
       rematchText.textContent = `${state.roomState.opponent.name} wants a rematch! Tap to accept.`;
     } else {
@@ -798,6 +968,9 @@ function renderRevealGrid() {
       cell.setAttribute('aria-label', isCrossed ? `Number ${num}, called` : `Number ${num}`);
 
       markCell(cell, num, lineCells.has(`${r}-${c}`));
+      const surrendered = /surrender|disconnected|did not/.test(state.roomState.winReason || '');
+      if (!surrendered && num === state.roomState.lastCalled?.number) cell.classList.add('winning');
+      else cell.classList.remove('latest');
 
       container.appendChild(cell);
     }
@@ -1036,7 +1209,7 @@ function updateLobbyUI(room) {
   if (meStatusElem) {
     if (room.me?.ready) {
       meStatusElem.className = 'player-badge badge-green';
-      meStatusElem.textContent = 'READY ✓';
+      meStatusElem.textContent = '✓ READY';
     } else {
       meStatusElem.className = 'player-badge badge-orange';
       meStatusElem.textContent = `${room.me?.filledCount || 0}/25 FILLED`;
@@ -1050,18 +1223,18 @@ function updateLobbyUI(room) {
     if (oppNameElem) oppNameElem.textContent = room.opponent.name;
     if (oppStatusElem) {
       if (!room.opponent.connected) {
-        oppStatusElem.className = 'player-badge badge-gray';
+        oppStatusElem.className = 'player-badge badge-disconnected';
         oppStatusElem.textContent = 'DISCONNECTED';
       } else if (room.opponent.ready) {
         oppStatusElem.className = 'player-badge badge-green';
-        oppStatusElem.textContent = 'READY ✓';
+        oppStatusElem.textContent = '✓ READY';
       } else {
         oppStatusElem.className = 'player-badge badge-orange';
         oppStatusElem.textContent = `FILLING (${room.opponent.filledCount || 0}/25)`;
       }
     }
   } else {
-    if (oppNameElem) oppNameElem.textContent = 'Invite friend';
+    if (oppNameElem) oppNameElem.textContent = 'Waiting';
     if (oppStatusElem) {
       oppStatusElem.className = 'player-badge badge-gray';
       oppStatusElem.textContent = 'WAITING';
@@ -1077,11 +1250,11 @@ function updateLobbyUI(room) {
 
   const canStart = state.isOwner && bothReady && room.opponent?.connected;
   startBtn.disabled = !canStart || pendingAction === 'start';
-  if (!room.opponent) startBtn.textContent = 'Waiting for player';
+  if (!room.opponent) startBtn.textContent = '◌ WAITING FOR PLAYER';
   else if (!room.opponent.connected) startBtn.textContent = 'Reconnecting…';
-  else if (!room.me.ready) startBtn.textContent = 'Complete your grid';
-  else if (!bothReady) startBtn.textContent = 'Waiting for ' + room.opponent.name;
-  else startBtn.textContent = state.isOwner ? '▶ Start game' : 'Waiting for host';
+  else if (!room.me.ready) startBtn.textContent = '◌ COMPLETE YOUR GRID';
+  else if (!bothReady) startBtn.textContent = '◌ WAITING FOR ' + room.opponent.name.toUpperCase();
+  else startBtn.textContent = state.isOwner ? '▶ START GAME' : '◌ WAITING FOR HOST';
 }
 
 function updateGameUI(room) {
@@ -1101,6 +1274,7 @@ function updateGameUI(room) {
       tickerName.textContent = 'Waiting for first turn';
     }
   }
+  const bt=document.getElementById('game-board-title'); if(bt) bt.textContent=(room.me?.name||'Your')+"'s board";
   renderGameBoard();
 }
 
@@ -1124,11 +1298,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const nameInput = document.getElementById('player-name-input');
   if (nameInput) {
     nameInput.value = state.playerName;
+    const nameCount=document.getElementById('name-count'); if(nameCount) nameCount.textContent=Array.from(nameInput.value).length+'/5';
     nameInput.addEventListener('input', (e) => {
       if (e.isComposing) return;
       const shortName = Array.from(nameInput.value).slice(0, 5).join('');
       if (shortName !== nameInput.value) nameInput.value = shortName;
       state.playerName = shortName.trim();
+      const nc=document.getElementById('name-count'); if(nc) nc.textContent=Array.from(shortName).length+'/5';
       document.getElementById('join-error').style.display = 'none';
       localStorage.setItem(STORAGE_KEY_NAME, state.playerName);
     });
@@ -1147,12 +1323,12 @@ document.addEventListener('DOMContentLoaded', () => {
   // Toggle Sound Button
   const soundBtn = document.getElementById('sound-toggle-btn');
   if (soundBtn) {
-    soundBtn.textContent = state.soundEnabled ? '🔊' : '🔇';
+    soundBtn.classList.toggle('muted', !state.soundEnabled); soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
     soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
     soundBtn.addEventListener('click', () => {
       state.soundEnabled = !state.soundEnabled;
       localStorage.setItem(STORAGE_KEY_SOUND, state.soundEnabled ? 'true' : 'false');
-      soundBtn.textContent = state.soundEnabled ? '🔊' : '🔇';
+      soundBtn.classList.toggle('muted', !state.soundEnabled); soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
       soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
       sounds.click();
     });
@@ -1290,18 +1466,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Leave Room Buttons
+  // Leave Room / Surrender Buttons: same in-game confirmation as Back.
   const handleLeave = () => {
     sounds.click();
-    if (confirm(state.roomState?.status === 'playing' ? 'Surrender? Your opponent will win.' : 'Leave this room?')) {
-      if (state.socket && state.currentRoomCode) {
-        state.socket.emit('leave_room', { roomCode: state.currentRoomCode });
-      }
-      clearSession();
-      state.currentRoomCode = null;
-      state.roomState = null;
-      switchView('home');
-    }
+    openExitConfirm(leaveRoomToHome);
   };
 
   const btnLeaveLobby = document.getElementById('btn-leave-lobby');
@@ -1334,13 +1502,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnResultHome) {
     btnResultHome.addEventListener('click', () => {
       sounds.click();
-      if (state.socket && state.currentRoomCode) {
-        state.socket.emit('leave_room', { roomCode: state.currentRoomCode });
-      }
-      clearSession();
-      state.currentRoomCode = null;
-      state.roomState = null;
-      switchView('home');
+      leaveRoomToHome();
     });
   }
 
