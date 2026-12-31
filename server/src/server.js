@@ -475,6 +475,14 @@ function getSanitizedRoomState(room, targetPlayerId) {
   const me = room.players.find((p) => p.id === targetPlayerId);
   const opponent = room.players.find((p) => p.id !== targetPlayerId);
   const bothReady = room.players.length === 2 && room.players.every((p) => Boolean(p.ready));
+  // Anti-cheat / suspense: a player may see only their own Bingo progress
+  // while the game is live. Opponent line counts (and completed lines/grid)
+  // are revealed only once the game is over, for the result screen.
+  const visibleLineCount = (player) => (
+    player.id === targetPlayerId || room.status === 'gameover'
+      ? player.lineCount || 0
+      : 0
+  );
   return {
     roomCode: room.code,
     status: room.status,
@@ -496,7 +504,7 @@ function getSanitizedRoomState(room, targetPlayerId) {
       isOwner: p.id === room.ownerId,
       ready: Boolean(p.ready),
       filledCount: p.filledCount || 0,
-      lineCount: p.lineCount || 0,
+      lineCount: visibleLineCount(p),
       connected: p.connected,
       departed: Boolean(p.departed),
     })),
@@ -519,11 +527,11 @@ function getSanitizedRoomState(room, targetPlayerId) {
           name: opponent.name,
           isOwner: opponent.id === room.ownerId,
           ready: Boolean(opponent.ready),
-          // Do not send grid unless status is 'gameover'
+          // Do not send grid/progress unless status is 'gameover'
           completedLines: room.status === 'gameover' ? opponent.completedLines : [],
           grid: room.status === 'gameover' ? opponent.grid : null,
           filledCount: opponent.filledCount || 0,
-          lineCount: opponent.lineCount || 0,
+          lineCount: visibleLineCount(opponent),
           connected: opponent.connected,
           departed: Boolean(opponent.departed),
         }
