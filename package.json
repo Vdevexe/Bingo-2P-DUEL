@@ -1,12 +1,12 @@
 {
-  "name": "bingo-online-2p",
+  "name": "bingo-2p-duel",
   "version": "1.0.0",
   "description": "2-Player Online Bingo Game with Neobrutalism UI for Render",
-  "main": "server.js",
+  "main": "server/src/server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "test": "node test/test_runner.js"
+    "start": "node server/src/server.js",
+    "dev": "node --watch server/src/server.js",
+    "test": "node tests/test_runner.js"
   },
   "keywords": [
     "bingo",
@@ -23,5 +23,8 @@
   },
   "devDependencies": {
     "socket.io-client": "^4.8.4"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

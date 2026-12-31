@@ -1,2 +1,12 @@
 node_modules/
 data/
+.env
+*.log
+# Android / Capacitor build outputs (future apps/android)
+apps/android/app/build/
+apps/android/build/
+apps/android/.gradle/
+apps/android/capacitor-cordova-android-plugins/
+*.apk
+*.aab
+local.properties

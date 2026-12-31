@@ -1,5 +1,45 @@
 # 🎮 BINGO! - 2-Player Realtime Duel
 
+---
+
+## 📁 Project Structure
+
+```
+Bingo-fresh/
+├── apps/
+│   ├── web/          # Web client (HTML/CSS/JS, no build step; future Capacitor webDir)
+│   └── android/      # Planned Android app (placeholder — see docs/ANDROID.md)
+├── server/
+│   └── src/server.js # Express + Socket.IO game server
+├── shared/
+│   └── PROTOCOL.md   # Socket event contract for all clients
+├── tests/            # Integration test suites (npm test)
+├── docs/
+│   ├── ARCHITECTURE.md
+│   └── ANDROID.md    # Future Android (Capacitor) plan
+├── data/             # Runtime room persistence (created automatically, gitignored)
+├── package.json
+└── README.md
+```
+
+## ▶️ Run Locally
+
+```bash
+npm install
+npm start          # http://localhost:3000
+npm run dev        # same, with auto-restart on changes
+npm test           # all test suites
+```
+
+Environment: `PORT` (default 3000), `BINGO_DATA_FILE` (default `data/rooms.json`).
+
+## 📱 Android (planned)
+
+The Android app will wrap `apps/web/` with Capacitor
+(app id `com.vdevexe.bingo2pduel`) and connect to the hosted server over
+`wss://` — multiplayer needs the server online. Full plan: `docs/ANDROID.md`.
+
+
 A fast-paced, 2-player head-to-head online Bingo game built as a single deployable web app optimized for **Render's free tier**. Features a bold **Neobrutalism** visual identity, real-time multiplayer via Socket.IO, zero database dependencies, responsive mobile-first gameplay, audio effects synthesized with the Web Audio API, and haptic/screen-shake feedback.
 
 ---
@@ -35,7 +75,7 @@ Render spins down free-tier instances after 15 minutes of inactivity. When a pla
 
 - **Runtime & Server**: Node.js + Express
 - **Real-time WebSockets**: Socket.IO
-- **Frontend**: Plain HTML5, CSS3, and Vanilla JavaScript (served directly by Express from `/public` — **no build step, no webpack/vite bundling**)
+- **Frontend**: Plain HTML5, CSS3, and Vanilla JavaScript (served directly by Express from `apps/web/` — **no build step, no webpack/vite bundling**)
 - **State Store**: In-memory `Map` with JSON-file persistence (`data/rooms.json`, no database needed)
 - **Audio**: Web Audio API synthesizer (procedural tones and chords, 0 external audio asset dependencies)
 - **Haptics**: `navigator.vibrate` with graceful fallback to CSS screen-shake animation
