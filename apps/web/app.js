@@ -20,7 +20,7 @@ const state = {
   // Server-issued session token (null until create/join/reconnect returns one).
   // Restored from storage so closing and reopening the tab can reconnect.
   sessionId: restoreSessionId(),
-  playerName: localStorage.getItem(STORAGE_KEY_NAME) || 'Player',
+  playerName: Array.from(localStorage.getItem(STORAGE_KEY_NAME) || '').slice(0, 5).join(''),
   currentRoomCode: null,
   isOwner: false,
   soundEnabled: localStorage.getItem(STORAGE_KEY_SOUND) !== 'false',
@@ -391,7 +391,12 @@ const screens = {
 function switchView(viewName) {
   if (viewName === 'result') clearToasts();
   if (viewName !== 'result' && confetti) confetti.stop();
-  if (viewName === 'home') { const je=document.getElementById('join-error'); if(je){je.textContent='';je.style.display='none';} }
+  if (viewName === 'home') {
+    document.getElementById('join-error').style.display = 'none';
+    clearLocalBoard();
+  } else if (screens.home.classList.contains('active')) {
+    document.activeElement?.blur();
+  }
   Object.keys(screens).forEach((name) => {
     if (screens[name]) {
       screens[name].classList.remove('active');
@@ -400,7 +405,7 @@ function switchView(viewName) {
 
   if (screens[viewName]) {
     screens[viewName].classList.add('active');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+
   }
 }
 
@@ -512,20 +517,17 @@ function smallestMissingNumber() {
   return 26;
 }
 
-function resetSetupGrid() {
-  sounds.click();
+function clearLocalBoard() {
   state.setupGrid = Array.from({ length: 5 }, () => Array(5).fill(null));
   state.setupNextNum = 1;
   state.isReady = false;
   initSetupGrid();
+}
 
-  if (state.socket && state.currentRoomCode) {
-    state.socket.emit('reset_grid', {
-      roomCode: state.currentRoomCode,
-      playerId: state.roomState?.me?.id,
-      sessionId: state.sessionId,
-    });
-  }
+function resetSetupGrid() {
+  sounds.click();
+  clearLocalBoard();
+  if (state.socket && state.currentRoomCode) state.socket.emit('reset_grid', {});
 }
 
 function quickFillGrid() {
@@ -571,6 +573,7 @@ function updateSetupStatusUI() {
   const filledCount = countPlacedCells();
 
   if (nextNumBadge) {
+    document.getElementById('next-label').hidden = state.isReady;
     nextNumBadge.textContent = state.setupNextNum <= 25 ? state.setupNextNum : 'DONE';
   }
 
@@ -598,15 +601,7 @@ function updateSetupStatusUI() {
 // ==========================================================================
 // 8. GAME SCREEN LOGIC (TURN, BOARD & PROGRESS)
 // ==========================================================================
-function renderGameBoard() {
-  const container = document.getElementById('game-grid');
-  if (!container || !state.roomState || !state.roomState.me || !state.roomState.me.grid) return;
-
-  const myGrid = state.roomState.me.grid;
-  const calledSet = state.calledNumbersSet;
-  const isMyTurn = state.roomState.currentTurnPlayerId === state.roomState.me.id;
-  const completedLines = state.roomState.me.completedLines || [];
-
+function completedCells(completedLines = []) {
   // Identify cells that are part of a completed line to highlight
   const lineCells = new Set();
   completedLines.forEach((lineId) => {
@@ -623,13 +618,28 @@ function renderGameBoard() {
     }
   });
 
+  return lineCells;
+}
+
+function markCell(cell, num, completed) {
+  cell.classList.toggle('crossed', state.calledNumbersSet.has(num));
+  cell.classList.toggle('line-member', completed);
+  cell.classList.toggle('latest', num === state.roomState.lastCalled?.number);
+}
+
+function renderGameBoard() {
+  const container = document.getElementById('game-grid');
+  if (!container || !state.roomState?.me?.grid) return;
+  const myGrid = state.roomState.me.grid;
+  const calledSet = state.calledNumbersSet;
+  const isMyTurn = state.roomState.currentTurnPlayerId === state.roomState.me.id;
+  const lineCells = completedCells(state.roomState.me.completedLines);
   container.innerHTML = '';
 
   for (let r = 0; r < 5; r++) {
     for (let c = 0; c < 5; c++) {
       const num = myGrid[r][c];
       const isCrossed = calledSet.has(num);
-      const isLineMember = lineCells.has(`${r}-${c}`);
 
       const cell = document.createElement('div');
       cell.className = 'grid-cell';
@@ -640,15 +650,8 @@ function renderGameBoard() {
       cell.setAttribute('aria-label', isCrossed ? `Number ${num}, already called` : (isMyTurn ? `Call number ${num}` : `Number ${num}, waiting for opponent`));
       cell.setAttribute('aria-disabled', String(isCrossed || !isMyTurn));
 
-      if (isCrossed) {
-        cell.classList.add('crossed');
-      } else if (!isMyTurn) {
-        cell.classList.add('not-my-turn');
-      }
-
-      if (isLineMember) {
-        cell.classList.add('line-member');
-      }
+      markCell(cell, num, lineCells.has(`${r}-${c}`));
+      if (!isMyTurn) cell.classList.add('not-my-turn');
 
       if (!isCrossed && isMyTurn) {
         cell.addEventListener('click', () => callNumber(num));
@@ -667,11 +670,11 @@ function renderGameBoard() {
   if (turnBanner && turnText) {
     if (isMyTurn) {
       turnBanner.className = 'card turn-banner my-turn tilt-left';
-      turnText.textContent = '⭐ YOUR TURN! CALL A NUMBER';
+      turnText.textContent = 'Your turn! Call a number';
     } else {
       const oppName = state.roomState.opponent ? state.roomState.opponent.name : 'Opponent';
       turnBanner.className = 'card turn-banner opp-turn tilt-right';
-      turnText.textContent = `⏳ ${oppName.toUpperCase()}'S TURN... WAITING`;
+      turnText.textContent = `${oppName}’s turn · Waiting`;
     }
   }
 
@@ -682,26 +685,14 @@ function renderGameBoard() {
 function updateBingoLettersProgress() {
   if (!state.roomState) return;
 
-  const myLineCount = state.roomState.me?.lineCount || 0;
-
-  // My BINGO letters (0 = none, 1 = B, 2 = B-I, 3 = B-I-N, 4 = B-I-N-G, 5 = B-I-N-G-O)
-  const myTiles = document.querySelectorAll('#my-bingo-letters .bingo-tile');
-  myTiles.forEach((tile, index) => {
-    if (index < myLineCount) {
-      tile.classList.add('struck');
-    } else {
-      tile.classList.remove('struck');
-    }
-  });
-
-  const myCountBadge = document.getElementById('game-my-lines-count');
-  if (myCountBadge) {
-    myCountBadge.textContent = `${Math.min(5, myLineCount)}/5 LINES`;
+  for (const [key, player] of [['my', state.roomState.me], ['opp', state.roomState.opponent]]) {
+    const count = Math.min(5, player?.lineCount || 0);
+    document.getElementById(`game-${key}-name`).textContent = player?.name || 'Guest';
+    document.getElementById(`game-${key}-lines-count`).textContent = `${count}/5`;
+    document.querySelectorAll(`#${key}-bingo-letters .bingo-tile`).forEach((tile, index) => {
+      tile.classList.toggle('struck', index < count);
+    });
   }
-
-  // Name in progress header
-  const myName = document.getElementById('game-my-name');
-  if (myName) myName.textContent = state.roomState.me?.name || 'You';
 }
 
 function callNumber(num) {
@@ -716,7 +707,7 @@ function callNumber(num) {
 // ==========================================================================
 // 9. RESULT SCREEN & BOARD REVEAL
 // ==========================================================================
-function renderResultScreen() {
+function renderResultScreen(firstRender) {
   if (!state.roomState) return;
 
   const heroCard = document.getElementById('result-hero-card');
@@ -729,19 +720,26 @@ function renderResultScreen() {
   const isWinner = state.roomState.winnerId === state.roomState.me?.id;
 
   if (isWinner) {
-    sounds.victory();
-    confetti.fire(120);
+    if (firstRender) {
+      sounds.victory();
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) confetti.fire(120);
+    }
     heroCard.className = 'card result-card bg-green tilt-left';
     emoji.textContent = '🏆';
     title.textContent = 'BINGO! YOU WON!';
   } else {
-    sounds.defeat();
+    if (firstRender) sounds.defeat();
     heroCard.className = 'card result-card bg-pink tilt-right';
     emoji.textContent = '💔';
-    title.textContent = 'DEFEAT!';
+    title.textContent = state.roomState.opponent.name + ' wins!';
   }
 
-  reason.textContent = state.roomState.winReason || 'Game completed.';
+  const { me, opponent, lastCalled, matchScore } = state.roomState;
+  reason.textContent = me.lineCount >= 5 && opponent.lineCount >= 5 && lastCalled
+    ? `Both reached 5. ${lastCalled.callerName} called ${lastCalled.number}, so the caller wins.`
+    : state.roomState.winReason;
+  document.getElementById('match-score').textContent =
+    `Match score   •   ${me.name}  ${matchScore[me.id]} – ${matchScore[opponent.id]}  ${opponent.name}`;
   myLinesScore.textContent = `${Math.min(5, state.roomState.me?.lineCount || 0)} / 5`;
   oppLinesScore.textContent = `${Math.min(5, state.roomState.opponent?.lineCount || 0)} / 5`;
 
@@ -751,17 +749,21 @@ function renderResultScreen() {
   const myAccepted = state.roomState.rematchRequests?.includes(state.roomState.me?.id);
   const oppAccepted = state.roomState.rematchRequests?.includes(state.roomState.opponent?.id);
 
-  if (myAccepted && !oppAccepted) {
+  if (opponent.departed) {
     rematchBtn.disabled = true;
-    rematchBtn.textContent = '⏳ WAITING FOR OPPONENT...';
-    rematchText.textContent = 'You accepted the rematch. Waiting for opponent to accept.';
+    rematchBtn.textContent = 'Player left';
+    rematchText.textContent = 'Invite a new player with code ' + state.currentRoomCode;
+  } else if (myAccepted && !oppAccepted) {
+    rematchBtn.disabled = true;
+    rematchBtn.textContent = 'Waiting…';
+    rematchText.textContent = 'Waiting for your opponent';
   } else {
     rematchBtn.disabled = false;
-    rematchBtn.textContent = '🔄 PLAY AGAIN';
+    rematchBtn.textContent = '↻ Rematch';
     if (oppAccepted) {
       rematchText.textContent = `${state.roomState.opponent.name} wants a rematch! Tap to accept.`;
     } else {
-      rematchText.textContent = 'Both players must accept to play again with a new grid.';
+      rematchText.textContent = 'Both players must accept';
     }
   }
 
@@ -772,9 +774,9 @@ function renderRevealGrid() {
   const container = document.getElementById('reveal-grid-container');
   if (!container || !state.roomState) return;
 
-  const gridToShow = state.activeRevealTab === 'me'
-    ? state.roomState.me?.grid
-    : state.roomState.opponent?.grid;
+  const player = state.activeRevealTab === 'me' ? state.roomState.me : state.roomState.opponent;
+  const gridToShow = player?.grid;
+  const lineCells = completedCells(player?.completedLines);
 
   container.innerHTML = '';
 
@@ -795,9 +797,7 @@ function renderRevealGrid() {
       cell.innerHTML = `<span class="cell-num">${num}</span>`;
       cell.setAttribute('aria-label', isCrossed ? `Number ${num}, called` : `Number ${num}`);
 
-      if (isCrossed) {
-        cell.classList.add('crossed');
-      }
+      markCell(cell, num, lineCells.has(`${r}-${c}`));
 
       container.appendChild(cell);
     }
@@ -939,21 +939,14 @@ function initSocket() {
     if (isOpponent) {
       triggerHapticFeedback();
       sounds.callNumber();
-      showToast('OPPONENT CALLED', `${callerName} called number ${calledNumber}!`, 'warning', 1500);
+
     } else {
       sounds.callNumber();
     }
   });
 
-  socket.on('game_over', ({ winnerId, winnerName, winReason, calledNumbers }) => {
-    if (calledNumbers) {
-      state.calledNumbersSet = new Set(calledNumbers);
-    }
-    setTimeout(() => {
-      switchView('result');
-      renderResultScreen();
-    }, 600);
-  });
+  // room_state drives both normal wins and forfeits.
+
 }
 
 function syncRoomState(roomData) {
@@ -961,6 +954,11 @@ function syncRoomState(roomData) {
   const prevOppReady = Boolean(state.roomState?.opponent?.ready);
   const prevStatus = state.roomState?.status;
   if (roomData.status === 'playing') clearPending();
+  if (roomData.status === 'gameover' && prevStatus !== 'gameover') {
+    state.activeRevealTab = 'me';
+    document.getElementById('tab-my-board').classList.add('active');
+    document.getElementById('tab-opp-board').classList.remove('active');
+  }
   state.roomState = roomData;
   state.currentRoomCode = roomData.roomCode;
   state.calledNumbersSet = new Set(roomData.calledNumbers || []);
@@ -1015,7 +1013,7 @@ function syncRoomState(roomData) {
     updateGameUI(roomData);
   } else if (roomData.status === 'gameover') {
     switchView('result');
-    renderResultScreen();
+    renderResultScreen(prevStatus !== 'gameover');
   }
 }
 
@@ -1063,67 +1061,27 @@ function updateLobbyUI(room) {
       }
     }
   } else {
-    if (oppNameElem) oppNameElem.textContent = 'Waiting for friend...';
+    if (oppNameElem) oppNameElem.textContent = 'Invite friend';
     if (oppStatusElem) {
       oppStatusElem.className = 'player-badge badge-gray';
       oppStatusElem.textContent = 'WAITING';
     }
   }
 
-  // Start Button (Host only)
+  // Only the host can start once both players are ready.
   const startBtn = document.getElementById('btn-start-game');
-  const startHint = document.getElementById('start-game-hint');
   const bothReady = Boolean(
     room.bothReady ||
     (room.opponent && room.me?.ready && room.opponent?.ready)
   );
 
-  if (startBtn && startHint) {
-    if (state.isOwner) {
-      startBtn.style.display = 'inline-flex';
-      startHint.style.display = 'block';
-
-      if (!room.opponent) {
-        startBtn.disabled = true;
-        startBtn.classList.remove('btn-ready-pulse');
-        startBtn.textContent = '⏳ WAITING FOR OPPONENT TO JOIN';
-        startHint.textContent = 'Share the room code or link with a friend to begin.';
-      } else if (!bothReady) {
-        startBtn.disabled = true;
-        startBtn.classList.remove('btn-ready-pulse');
-        if (!room.me?.ready && !room.opponent?.ready) {
-          startBtn.textContent = '⏳ BOTH PLAYERS MUST COMPLETE GRIDS';
-          startHint.textContent = `You: ${room.me?.filledCount || 0}/25 | Opponent: ${room.opponent?.filledCount || 0}/25`;
-        } else if (!room.me?.ready && room.opponent?.ready) {
-          startBtn.textContent = '⏳ COMPLETE YOUR GRID TO START';
-          startHint.textContent = `Opponent is READY! Fill your remaining numbers (${room.me?.filledCount || 0}/25).`;
-        } else if (room.me?.ready && !room.opponent?.ready) {
-          startBtn.textContent = '⏳ WAITING FOR OPPONENT TO FINISH';
-          startHint.textContent = `You are READY! Waiting for ${room.opponent.name} (${room.opponent.filledCount || 0}/25).`;
-        }
-      } else {
-        startBtn.disabled = pendingAction === 'start';
-        startBtn.classList.add('btn-ready-pulse');
-        startBtn.textContent = '★ START BINGO BATTLE! ★';
-        startHint.textContent = 'All players ready! Tap to start.';
-      }
-    } else {
-      // Guest view
-      startBtn.style.display = 'inline-flex';
-      startBtn.disabled = true;
-      startBtn.classList.remove('btn-ready-pulse');
-      if (bothReady) {
-        startBtn.textContent = '⏳ WAITING FOR HOST TO START GAME';
-        startHint.textContent = 'Both players ready! Waiting for host to press Start.';
-      } else if (room.me?.ready && !room.opponent?.ready) {
-        startBtn.textContent = '⏳ WAITING FOR HOST TO FINISH GRID';
-        startHint.textContent = `You are ready! Waiting for host (${room.opponent?.filledCount || 0}/25).`;
-      } else {
-        startBtn.textContent = '⏳ COMPLETE YOUR GRID';
-        startHint.textContent = `Place all 25 numbers to become ready (${room.me?.filledCount || 0}/25).`;
-      }
-    }
-  }
+  const canStart = state.isOwner && bothReady && room.opponent?.connected;
+  startBtn.disabled = !canStart || pendingAction === 'start';
+  if (!room.opponent) startBtn.textContent = 'Waiting for player';
+  else if (!room.opponent.connected) startBtn.textContent = 'Reconnecting…';
+  else if (!room.me.ready) startBtn.textContent = 'Complete your grid';
+  else if (!bothReady) startBtn.textContent = 'Waiting for ' + room.opponent.name;
+  else startBtn.textContent = state.isOwner ? '▶ Start game' : 'Waiting for host';
 }
 
 function updateGameUI(room) {
@@ -1137,9 +1095,7 @@ function updateGameUI(room) {
   if (tickerNum && tickerName) {
     if (called.length) {
       tickerNum.textContent = called[called.length - 1];
-      if (!/Called by/.test(tickerName.textContent) || tickerName.dataset.num !== String(called[called.length-1])) {
-        tickerName.textContent = 'Last number called';
-      }
+      tickerName.textContent = room.lastCalled ? 'by ' + room.lastCalled.callerName : '';
     } else {
       tickerNum.textContent = '—';
       tickerName.textContent = 'Waiting for first turn';
@@ -1152,6 +1108,16 @@ function updateGameUI(room) {
 // 11. DOM EVENT LISTENERS & BINDINGS
 // ==========================================================================
 document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('rules').onclick = () => document.getElementById('help').showModal();
+  const fitViewport = () => {
+    const height = window.visualViewport.height;
+    document.documentElement.style.setProperty('--height', height + 'px');
+    document.body.classList.toggle('compact', height < 500 && innerWidth < 510);
+  };
+  if (window.visualViewport) {
+    fitViewport();
+    window.visualViewport.addEventListener('resize', fitViewport);
+  }
   confetti = new Confetti('confetti-canvas');
 
   // Load saved player nickname
@@ -1159,7 +1125,11 @@ document.addEventListener('DOMContentLoaded', () => {
   if (nameInput) {
     nameInput.value = state.playerName;
     nameInput.addEventListener('input', (e) => {
-      state.playerName = e.target.value.trim();
+      if (e.isComposing) return;
+      const shortName = Array.from(nameInput.value).slice(0, 5).join('');
+      if (shortName !== nameInput.value) nameInput.value = shortName;
+      state.playerName = shortName.trim();
+      document.getElementById('join-error').style.display = 'none';
       localStorage.setItem(STORAGE_KEY_NAME, state.playerName);
     });
   }
@@ -1191,10 +1161,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Home: Create Room Button
   const validNickname = () => {
     const v = (document.getElementById('player-name-input')?.value || '').trim();
-    if (!v) {
+    if (!v || Array.from(v).length > 5) {
       const je = document.getElementById('join-error');
-      if (je) { je.textContent = 'Please enter a nickname first.'; je.style.display = 'block'; }
-      showToast('NICKNAME', 'Please enter a nickname first.', 'warning');
+      if (je) { je.textContent = 'Enter a name of 1–5 characters.'; je.style.display = 'block'; }
+      showToast('NICKNAME', 'Enter a name of 1–5 characters.', 'warning');
       document.getElementById('player-name-input')?.focus();
       return false;
     }
@@ -1323,7 +1293,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Leave Room Buttons
   const handleLeave = () => {
     sounds.click();
-    if (confirm('Are you sure you want to leave this room?')) {
+    if (confirm(state.roomState?.status === 'playing' ? 'Surrender? Your opponent will win.' : 'Leave this room?')) {
       if (state.socket && state.currentRoomCode) {
         state.socket.emit('leave_room', { roomCode: state.currentRoomCode });
       }
@@ -1354,7 +1324,7 @@ document.addEventListener('DOMContentLoaded', () => {
           sessionId: state.sessionId,
         });
         btnRematch.disabled = true;
-        btnRematch.textContent = '⏳ WAITING FOR OPPONENT...';
+        btnRematch.textContent = 'Waiting…';
       }
     });
   }

@@ -119,24 +119,24 @@ async function run() {
   {
     const room = await makeRoom(['Player', 'Player']);
     check('duplicate "Player" names made distinct',
-      room.a._state.me.name === 'Player' &&
-      room.a._state.opponent.name === 'Player 2',
+      room.a._state.me.name === 'Playe' &&
+      room.a._state.opponent.name === 'Play2',
       JSON.stringify(room.a._state.players.map((p) => p.name)));
     room.a.disconnect(); room.b.disconnect();
   }
   {
     const room = await makeRoom(['', '   ']);
-    check('empty names become Player 1 / Player 2',
-      room.a._state.me.name === 'Player 1' &&
-      room.a._state.opponent.name === 'Player 2',
+    check('empty names become P1 / P2',
+      room.a._state.me.name === 'P1' &&
+      room.a._state.opponent.name === 'P2',
       JSON.stringify(room.a._state.players.map((p) => p.name)));
     room.a.disconnect(); room.b.disconnect();
   }
   {
     const room = await makeRoom(['alice', 'ALICE']);
     check('case-insensitive duplicate gets suffix, length preserved',
-      room.a._state.opponent.name === 'ALICE 2' &&
-      Array.from(room.a._state.opponent.name).length <= 16,
+      room.a._state.opponent.name === 'ALIC2' &&
+      Array.from(room.a._state.opponent.name).length <= 5,
       JSON.stringify(room.a._state.players.map((p) => p.name)));
     room.a.disconnect(); room.b.disconnect();
   }
