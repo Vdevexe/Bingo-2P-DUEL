@@ -287,7 +287,7 @@ function sanitizeLoadedRoom(r, now) {
       id: p.id,
       sessionTokenHash: p.sessionTokenHash,
       socketId: null,
-      name: cleanName(p.name, 'Player'),
+      name: cleanName(p.name, ''),
       ready: Boolean(normalized && normalized.filledCount === 25),
       grid: normalized ? normalized.grid : null,
       filledCount: normalized ? normalized.filledCount : 0,
@@ -520,6 +520,7 @@ function getSanitizedRoomState(room, targetPlayerId) {
           isOwner: opponent.id === room.ownerId,
           ready: Boolean(opponent.ready),
           // Do not send grid unless status is 'gameover'
+          completedLines: room.status === 'gameover' ? opponent.completedLines : [],
           grid: room.status === 'gameover' ? opponent.grid : null,
           filledCount: opponent.filledCount || 0,
           lineCount: opponent.lineCount || 0,
@@ -736,25 +737,23 @@ app.get('/health', (req, res) => {
 function cleanName(playerName, fallback) {
   if (!playerName || typeof playerName !== 'string') return fallback;
   // Strip control characters (incl. newlines/tabs), collapse whitespace,
-  // cap at 16 code points (Array.from avoids splitting emoji).
+  // cap at 5 code points (Array.from avoids splitting emoji).
   const cleaned = playerName
     .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return Array.from(cleaned).slice(0, 16).join('') || fallback;
+  return Array.from(cleaned).slice(0, 5).join('') || fallback;
 }
 
-// Distinct display names: empty/invalid -> "Player 1"/"Player 2" by join
-// order; a duplicate (case-insensitive, incl. both clients prefilled
-// "Player") gets a numeric suffix. Result always <= 16 code points.
+// Reserve space for a numeric suffix when shortened names collide.
 function distinctName(existingPlayers, rawName, slot) {
   let base = cleanName(rawName, '');
-  if (!base) base = `Player ${slot}`;
+  if (!base) base = `P${slot}`;
   const taken = new Set(existingPlayers.map((p) => p.name.toLowerCase()));
   if (!taken.has(base.toLowerCase())) return base;
   for (let n = 2; ; n++) {
-    const suffix = ` ${n}`;
-    const trimmed = Array.from(base).slice(0, 16 - suffix.length).join('').trimEnd();
+    const suffix = String(n);
+    const trimmed = Array.from(base).slice(0, 5 - suffix.length).join('').trimEnd();
     const candidate = `${trimmed}${suffix}`;
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }

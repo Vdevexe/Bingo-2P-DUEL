@@ -176,7 +176,7 @@ async function run() {
     await waitForState(s, (st) => st.me && st.me.name);
     const name = s._state.me.name;
     check('playerName control chars stripped + length capped',
-      !/[\u0000-\u001F\u007F]/.test(name) && Array.from(name).length <= 16, JSON.stringify(name));
+      !/[\u0000-\u001F\u007F]/.test(name) && Array.from(name).length <= 5, JSON.stringify(name));
     s.emit('leave_room', {});
     await sleep(150);
     s._errors.length = 0;

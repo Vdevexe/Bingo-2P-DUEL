@@ -7,10 +7,10 @@ The server is authoritative — clients render from `room_state`.
 ## Client → Server
 | Event | Payload | Notes |
 |---|---|---|
-| `create_room` | `{ name }` | Creates room, caller becomes host. |
-| `join_room` | `{ name, roomCode }` | Code is case-insensitive, 5 chars. |
+| `create_room` | `{ playerName }` | Host creates room. Names are capped at five Unicode code points for both players. |
+| `join_room` | `{ playerName, roomCode }` | Code is case-insensitive, 5 chars. |
 | `reconnect_session` | `{ roomCode, sessionId }` | Restores identity after refresh/tab close. |
-| `update_grid` | `{ grid }` | 25 numbers (1–25); lobby only. |
+| `update_grid` | `{ grid }` | Five rows of five cells (1–25 or null). Lobby only. |
 | `reset_grid` | `{}` | Clears own grid; lobby only. |
 | `start_game` | `{}` | Host only, both players ready. |
 | `call_number` | `{ number }` | 1–25, only on caller's turn, not already called. |
@@ -24,7 +24,7 @@ The server is authoritative — clients render from `room_state`.
 | `room_joined` | `{ roomCode, playerId, sessionId }` | |
 | `reconnect_success` | `{ roomCode, playerId, sessionId }` | |
 | `reconnect_failed` | `{ message, code }` | e.g. `ROOM_NOT_FOUND`, `INVALID_SESSION`, `RATE_LIMITED`. |
-| `room_state` | sanitized room snapshot | Own grid, players (name/ready/connected/departed), turn, `calledNumbers`, `lastCalled {number, callerId, callerName}`, `matchScore`, status. Opponent grid only revealed at game over. |
+| `room_state` | sanitized room snapshot | Own grid, players (name/ready/connected/departed), turn, `calledNumbers`, `lastCalled {number, callerId, callerName}`, `matchScore`, status. Opponent grid and completed lines only revealed at game over. |
 | `number_called` | `{ calledNumber, callerId, callerName, nextTurnPlayerId }` | |
 | `game_over` | `{ winnerId, winnerName, winReason, calledNumbers, ... }` | Includes surrender/forfeit wins. |
 | `toast_message` | `{ title, message, type }` | Opponent joined/ready/disconnected/surrendered etc. |
