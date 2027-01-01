@@ -41,7 +41,21 @@
       </div>
       <div class="header-actions">
         <button id="theme-toggle-btn" class="icon-btn" title="Switch to dark theme" aria-label="Switch to dark theme" aria-pressed="false"><svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5z" fill="#16130f"/></svg><svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="#fee13d"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/></svg></button>
-        <button id="sound-toggle-btn" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="#16130f"/><path class="waves" d="M16 9c1.2 1.6 1.2 4.4 0 6M18.5 6.5c2.4 3 2.4 8 0 11"/><path class="mute-x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+        <div class="settings-wrap">
+        <button id="sound-toggle-btn" class="icon-btn" title="Sound settings" aria-label="Sound settings" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="#16130f"/><path class="waves" d="M16 9c1.2 1.6 1.2 4.4 0 6M18.5 6.5c2.4 3 2.4 8 0 11"/><path class="mute-x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+        <div id="settings-pop" class="settings-pop" role="group" aria-label="Settings" hidden>
+          <div class="settings-title">SETTINGS</div>
+          <button type="button" id="set-sound" class="setting-row" role="switch" aria-checked="true">
+            <span>Sound effects</span><span class="switch" aria-hidden="true"></span>
+          </button>
+          <button type="button" id="set-haptic" class="setting-row" role="switch" aria-checked="true">
+            <span id="set-haptic-row-label">Haptic feedback</span><span class="switch" aria-hidden="true"></span>
+          </button>
+          <button type="button" id="set-motion" class="setting-row" role="switch" aria-checked="false">
+            <span>Reduced motion</span><span class="switch" aria-hidden="true"></span>
+          </button>
+        </div>
+        </div>
       </div>
     </header>
 
@@ -187,9 +201,12 @@
         <!-- Active 5x5 Playing Grid -->
         <div class="card play-board-card"><div class="board-title" id="game-board-title">YOUR BOARD</div>
           <div class="board-space">
+            <div class="board-wrap">
             <div id="game-grid" class="bingo-grid play-mode" role="grid" aria-label="Game Board">
             <!-- 25 cells injected by JS -->
-          </div>
+            </div>
+            <svg id="game-line-overlay" class="line-overlay" viewBox="0 0 500 500" preserveAspectRatio="none" aria-hidden="true"></svg>
+            </div>
           </div>
         </div>
 
@@ -243,9 +260,12 @@
           </div>
           
           <div class="board-space">
+            <div class="board-wrap">
             <div id="reveal-grid-container" class="bingo-grid reveal-mode">
             <!-- Final grid shown here -->
-          </div>
+            </div>
+            <svg id="reveal-line-overlay" class="line-overlay" viewBox="0 0 500 500" preserveAspectRatio="none" aria-hidden="true"></svg>
+            </div>
           </div>
         </div>
       </section>
