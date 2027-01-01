@@ -1687,3 +1687,226 @@ body:has(#screen-lobby.active) .toast-container{bottom:auto;top:calc(env(safe-ar
   .result-headline{font-size:25px}
   .hb-board{width:min(58%,220px)}
 }
+
+/* ===== POLISH UPDATE (non-board): feedback, transitions, haptics UI,
+   toasts, small-screen layout, desktop space, typography, surrender.
+   Game board colours/markings/rendering are intentionally untouched. ===== */
+
+/* --- immediate button press feedback (pointer-down via :active) --- */
+button{touch-action:manipulation;
+  transition:transform .13s cubic-bezier(.2,.8,.2,1),box-shadow .13s cubic-bezier(.2,.8,.2,1),
+    filter .13s cubic-bezier(.2,.8,.2,1),background .15s}
+button:active:enabled{transform:scale(.97);filter:brightness(.96);
+  box-shadow:0 1px 3px rgba(21,21,21,.16);transition-duration:.07s}
+.icon-btn:active:enabled,.tab-btn:active:enabled{transform:scale(.94)}
+.leave-btn:active:enabled{transform:scale(.96)}
+button.is-loading{position:relative;pointer-events:none;opacity:.85}
+button.is-loading::after{content:'';display:inline-block;width:.85em;height:.85em;
+  margin-left:.5em;vertical-align:-.12em;border-radius:50%;
+  border:2.5px solid rgba(21,21,21,.25);border-top-color:#151515;
+  animation:btn-spin .7s linear infinite}
+@keyframes btn-spin{to{transform:rotate(360deg)}}
+
+/* --- screen + modal transitions --- */
+@keyframes view-enter{from{opacity:0;transform:translateY(10px) scale(.995)}
+  to{opacity:1;transform:translateY(0) scale(1)}}
+.screen-view.view-enter{animation:view-enter .22s cubic-bezier(.22,1,.36,1)}
+@keyframes modal-in{from{opacity:0}to{opacity:1}}
+@keyframes modal-card-in{from{opacity:0;transform:translateY(10px) scale(.97)}
+  to{opacity:1;transform:translateY(0) scale(1)}}
+.exit-confirm-overlay.modal-opening{animation:modal-in .18s ease-out}
+.exit-confirm-overlay.modal-opening .exit-confirm-card{animation:modal-card-in .21s cubic-bezier(.22,1,.36,1)}
+
+/* --- turn banner / letters / last-call bar --- */
+.turn-banner{transition:background .18s ease,color .18s ease}
+.turn-text{display:inline-block}
+.bingo-tile{transition:background .18s ease,color .18s ease}
+.last-called-num{display:inline-block;will-change:transform}
+
+/* --- typography: italic only logo/headings/buttons/banner/numbers --- */
+.label-tiny,.player-label,.field>span,.join label,.player-badge,
+.setup-subtitle,.result-subtext,.ticker-label,.card-caption,
+input,.field small,.toast,.conn-banner,.exit-confirm-card p,dialog p,
+.settings-title,.setting-row{font-family:Barlow,system-ui,sans-serif;font-style:normal}
+.player-badge{font-weight:700;letter-spacing:.03em}
+input{font-weight:700}
+.result-subtext{font-weight:600}
+
+/* --- surrender: de-emphasised ghost, clearly not primary --- */
+#btn-leave-game{background:transparent;border:1.8px solid rgba(198,40,40,.55);
+  color:#b3261e;box-shadow:none;border-radius:13px}
+#btn-leave-game:active:enabled{background:rgba(198,40,40,.08)}
+[data-theme="dark"] #btn-leave-game{background:transparent;
+  border-color:rgba(255,138,128,.6);color:#ff8a80;box-shadow:none}
+
+/* --- settings popover --- */
+.settings-wrap{position:relative;flex:none}
+.settings-pop{position:absolute;right:0;top:calc(100% + 10px);z-index:60;width:248px;
+  background:var(--paper);border:2px solid #151515;border-radius:16px;
+  box-shadow:0 18px 44px rgba(21,21,21,.24);padding:12px}
+.settings-pop[hidden]{display:none}
+.settings-title{font-size:12px;font-weight:800;letter-spacing:.09em;color:#555;
+  margin:2px 4px 8px}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  width:100%;min-height:46px;padding:.45em .6em;background:transparent;border:none;
+  box-shadow:none;border-radius:11px;text-transform:none;font-size:15.5px;
+  font-weight:700;color:var(--ink);text-align:left}
+.setting-row:active:enabled{transform:scale(.98);box-shadow:none}
+.setting-row[hidden]{display:none}
+.setting-row .switch{position:relative;flex:none;width:46px;height:27px;border-radius:999px;
+  background:#d8d2c2;border:2px solid #151515;transition:background .16s}
+.setting-row .switch::after{content:'';position:absolute;top:2px;left:2px;width:19px;height:19px;
+  border-radius:50%;background:#fff;border:2px solid #151515;
+  transition:transform .16s cubic-bezier(.2,.8,.2,1)}
+.setting-row[aria-checked="true"] .switch{background:var(--ready)}
+.setting-row[aria-checked="true"] .switch::after{transform:translateX(19px)}
+[data-theme="dark"] .settings-pop{background:var(--paper);border-color:#39415a;color:var(--text)}
+[data-theme="dark"] .settings-title{color:var(--muted)}
+[data-theme="dark"] .setting-row{color:var(--text)}
+[data-theme="dark"] .setting-row .switch{background:#3a4157;border-color:#05070c}
+[data-theme="dark"] .setting-row[aria-checked="true"] .switch{background:var(--ready)}
+
+/* --- toasts: safe areas, never over room code/headings/start/leave/
+       surrender/banner; single, wrapping, non-blocking --- */
+.toast-container{pointer-events:none;z-index:45}
+.toast{pointer-events:none}
+body:has(#screen-home.active) .toast-container{bottom:118px;top:auto}
+body:has(#screen-lobby.active) .toast-container{bottom:152px;top:auto}
+body:has(#screen-game.active) .toast-container{bottom:108px;top:auto}
+body:has(#screen-result.active) .toast-container{bottom:16px;top:auto}
+.conn-banner{z-index:44}
+
+/* --- home: hero has a reserved layout area; shrinks before controls --- */
+.hero-board{flex:1 1 auto;min-height:0}
+@media (max-width:739px) and (max-height:720px) and (orientation:portrait){
+  #screen-home{gap:7px}
+  .hero-board{flex:0 1 auto;height:min(23dvh,168px);min-height:104px;width:100%}
+  .hb-board{width:min(54%,196px)}
+  #screen-home .tagline{font-size:20px;padding:.38em .4em}
+  .field input{height:46px}
+  #btn-create-room{min-height:54px;font-size:23px}
+  #join-code-input,#btn-join-room{height:48px;min-height:48px}
+  #rules{min-height:46px}
+}
+@media (max-width:380px) and (max-height:620px) and (orientation:portrait){
+  .hero-board{height:min(20dvh,132px);min-height:92px}
+  .hb-board{width:min(50%,168px)}
+  #screen-home .tagline{font-size:18px;padding:.32em .35em}
+}
+
+/* --- 320 lobby: maximise setup grid, compact everything else first.
+       Layout/sizing only; setup cell colours unchanged. --- */
+@media (max-width:380px) and (max-height:700px) and (orientation:portrait){
+  body:has(#screen-lobby.active) .app-wrapper{gap:6px;padding:7px 8px 40px}
+  body:has(#screen-lobby.active) .logo-badge{font-size:18px}
+  body:has(#screen-lobby.active) .icon-btn{width:36px;height:36px;min-height:36px;padding:7px}
+  #screen-lobby.active{gap:6px}
+  #screen-lobby .room-code-card{padding:6px 10px 8px}
+  #screen-lobby .label-tiny{font-size:11px}
+  #screen-lobby .code-display-row{margin-top:2px;gap:6px}
+  #screen-lobby .huge-code{font-size:20px;padding:.08em .4em}
+  #screen-lobby .code-btn-group button{min-height:36px;font-size:13px}
+  #screen-lobby .lobby-players-row{gap:6px}
+  #screen-lobby .player-status-card{padding:5px 10px 6px}
+  #screen-lobby .player-label{font-size:10.5px}
+  #screen-lobby .player-name{font-size:17px;line-height:1.15}
+  #screen-lobby .player-badge{font-size:11.5px;padding:.08em .7em;margin-top:2px}
+  #screen-lobby .vs-divider{font-size:13px;padding:.4em .45em}
+  #screen-lobby .setup-card{padding:7px 6px 8px;gap:5px}
+  #screen-lobby .setup-title{font-size:15px}
+  #screen-lobby .next-num-pill{font-size:13px;padding:.1em .55em}
+  #screen-lobby .setup-controls{gap:8px}
+  #screen-lobby .setup-controls button{min-height:40px;font-size:14px}
+  #screen-lobby .start-game-container{padding:0;box-shadow:none;background:none}
+  #screen-lobby #btn-start-game{min-height:46px;font-size:18px}
+  #screen-lobby .leave-btn{min-height:34px;font-size:12.5px;bottom:5px;left:8px}
+}
+
+/* --- desktop: use the space, balanced columns, larger hero/board --- */
+@media (min-width:900px) and (min-height:600px){
+  .app-wrapper{width:min(100%,1380px);padding:18px 34px 30px}
+  .screen-view.active{column-gap:40px;grid-template-columns:minmax(0,44fr) minmax(0,56fr)}
+  #screen-home.active{align-content:stretch}
+  .hero-board{max-height:none;height:100%}
+  .hb-board{width:min(72%,460px)}
+  #screen-lobby.active,#screen-game.active,#screen-result.active{align-content:stretch}
+  .setup-card,.play-board-card,.reveal-card{height:100%}
+}
+@media (min-width:1600px) and (min-height:800px){
+  .app-wrapper{width:min(100%,1500px)}
+  .hb-board{width:min(66%,520px)}
+}
+
+/* --- reduced motion: setting class + OS preference --- */
+body.reduced-motion .screen-view.view-enter,
+body.reduced-motion .exit-confirm-overlay.modal-opening,
+body.reduced-motion .exit-confirm-overlay.modal-opening .exit-confirm-card,
+body.reduced-motion .hb-board,body.reduced-motion .hb-cell.lit,
+body.reduced-motion button.is-loading::after{animation:none!important}
+body.reduced-motion button,body.reduced-motion .turn-banner,
+body.reduced-motion .bingo-tile,body.reduced-motion .setting-row .switch,
+body.reduced-motion .setting-row .switch::after{transition:none!important}
+body.reduced-motion button:active:enabled{transform:none}
+@media (prefers-reduced-motion:reduce){
+  .screen-view.view-enter,.exit-confirm-overlay.modal-opening,
+  .exit-confirm-overlay.modal-opening .exit-confirm-card{animation:none!important}
+}
+
+/* ===== BOARD: animated X + line sweep ONLY (colours unchanged) ===== */
+.board-wrap{position:relative;width:fit-content;height:fit-content;margin:auto}
+.line-overlay{position:absolute;inset:0;width:100%;height:100%;
+  pointer-events:none;z-index:6;overflow:visible}
+.sweep-line{fill:none;stroke:#191612;stroke-width:6;stroke-linecap:round;
+  stroke-dasharray:1;stroke-dashoffset:0;opacity:.92}
+.sweep-line.animate-sweep{animation:line-sweep .29s cubic-bezier(.25,.7,.3,1) both}
+@keyframes line-sweep{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+#game-grid .grid-cell::before,#game-grid .grid-cell::after,
+#reveal-grid-container .grid-cell::before,#reveal-grid-container .grid-cell::after{
+  content:none!important}
+#game-grid .grid-cell,#reveal-grid-container .grid-cell{
+  /* No isolation: the number chip (z-index:7) must paint above the
+     line-sweep overlay (z-index:6) so the sweep passes behind the
+     digits, while cell background, X mark and green ring stay below it. */
+  isolation:auto;
+  transition:background-color .13s ease,transform .07s cubic-bezier(.2,.8,.2,1),filter .07s}
+.cell-mark{position:absolute;inset:0;width:100%;height:100%;
+  pointer-events:none;z-index:1}
+.mark-path{fill:none;stroke:#191612;stroke-width:5;stroke-linecap:round;
+  stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;opacity:0}
+.grid-cell.crossed .mark-path{stroke-dashoffset:0;opacity:1}
+.grid-cell.animate-cross .p-fall{animation:draw-stroke .085s cubic-bezier(.25,.7,.3,1) both}
+.grid-cell.animate-cross .p-rise{animation:draw-stroke .085s cubic-bezier(.25,.7,.3,1) .075s both}
+@keyframes draw-stroke{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+#game-grid .cell-num,#reveal-grid-container .cell-num{
+  position:relative;z-index:7;pointer-events:none}
+#game-grid .grid-cell.crossed .cell-num,
+#reveal-grid-container .grid-cell.crossed .cell-num{
+  background:var(--tile);color:#16130f;padding:.04em .11em;border-radius:25%;
+  text-shadow:none}
+[data-theme="dark"] #game-grid .grid-cell.crossed .cell-num,
+[data-theme="dark"] #reveal-grid-container .grid-cell.crossed .cell-num{color:#16130f}
+#game-grid .grid-cell.pressed{transform:scale(.94);filter:brightness(1.07)}
+#game-grid .grid-cell.pending-cell{transform:scale(.97);filter:brightness(.97)}
+#game-grid .grid-cell.eligible{cursor:pointer}
+body.reduced-motion .sweep-line.animate-sweep,
+body.reduced-motion .grid-cell.animate-cross .mark-path{animation:none!important}
+body.reduced-motion #game-grid .grid-cell{transition:none!important}
+@media (prefers-reduced-motion:reduce){
+  .sweep-line.animate-sweep,.grid-cell.animate-cross .mark-path{animation:none!important}
+}
+
+/* 320 fixes round 2: hero reserved height, lobby grid maximised */
+@media (max-width:380px) and (max-height:620px) and (orientation:portrait){
+  .hero-board{flex:none;height:140px;min-height:140px}
+  .hb-board{width:min(43%,132px)}
+  #screen-lobby .code-header{display:none}
+  #screen-lobby .room-code-card{padding:7px 10px}
+  #screen-lobby .player-label{display:none}
+  #screen-lobby .player-status-card{padding:6px 10px}
+  #screen-lobby .player-name{font-size:16px}
+  #screen-lobby .player-badge{font-size:10.5px;white-space:nowrap;padding:.06em .55em}
+  #screen-lobby .setup-card{padding:6px 6px 7px;gap:4px}
+  #screen-lobby .setup-controls button{min-height:37px}
+  #screen-lobby #btn-start-game{min-height:43px}
+  body:has(#screen-lobby.active) .app-wrapper{padding-bottom:37px}
+}

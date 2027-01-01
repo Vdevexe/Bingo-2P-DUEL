@@ -10,6 +10,8 @@ const STORAGE_KEY_SESSION = 'bingo_duel_session_id';
 const STORAGE_KEY_NAME = 'bingo_duel_player_name';
 const STORAGE_KEY_ROOM = 'bingo_duel_last_room';
 const STORAGE_KEY_SOUND = 'bingo_duel_sound_enabled';
+const STORAGE_KEY_HAPTIC = 'bingo_duel_haptic_enabled';
+const STORAGE_KEY_REDUCED_MOTION = 'bingo_duel_reduced_motion';
 
 // Per-page-load tab id (in memory only, so a duplicated tab gets a new one)
 const TAB_ID = 'tab_' + Date.now() + '_' + Math.random().toString(36).substring(2, 10);
@@ -24,6 +26,10 @@ const state = {
   currentRoomCode: null,
   isOwner: false,
   soundEnabled: localStorage.getItem(STORAGE_KEY_SOUND) !== 'false',
+  hapticEnabled: localStorage.getItem(STORAGE_KEY_HAPTIC) !== 'false',
+  // null = follow OS preference; true/false = explicit user choice.
+  reducedMotionPref: (() => { const v = localStorage.getItem(STORAGE_KEY_REDUCED_MOTION);
+    return v === 'true' ? true : v === 'false' ? false : null; })(),
   
   // Setup grid state
   setupGrid: Array.from({ length: 5 }, () => Array(5).fill(null)),
@@ -37,7 +43,30 @@ const state = {
   // Tab view for post-game reveal
   activeRevealTab: 'me', // 'me' | 'opp'
   callPending: false, // a call_number emit awaiting server state
+  pendingCallNumber: null,
+  // Board animation tracking: animated X + line sweep, exactly once
+  // per newly called number / newly completed line per round.
+  prevCalledSet: new Set(),
+  animatedCalls: new Set(),
+  prevCompletedLines: new Set(),
+  expectSnapshot: true,
+  // Non-board polish tracking (letters / turn / last-call bar).
+  prevLineCount: 0,
+  prevTurnPlayerId: null,
+  prevLastCalledNumber: null,
+  celebratedKey: null,
+  waitingTabShown: false,
 };
+
+// Effective reduced-motion: explicit setting wins, else OS preference.
+function prefersReducedMotion() {
+  if (state.reducedMotionPref !== null) return state.reducedMotionPref;
+  return Boolean(window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+function applyReducedMotionClass() {
+  document.body?.classList.toggle('reduced-motion', prefersReducedMotion());
+}
 
 function restoreSessionId() {
   // Per-tab copy first (refresh), then the localStorage mirror (tab was
@@ -120,87 +149,101 @@ function claimSavedSession() {
 class SoundFX {
   constructor() {
     this.ctx = null;
+    this.lastPlayed = {}; // dedupe identical socket-driven sounds
+    this.noiseBuffer = null;
   }
 
   init() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
+      if (AudioCtx) this.ctx = new AudioCtx();
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
-    }
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
   }
 
-  playTone(freq, type = 'sine', duration = 0.1, delay = 0, gain = 0.15) {
-    if (!state.soundEnabled) return;
-    try {
-      this.init();
-      if (!this.ctx) return;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      const t = this.ctx.currentTime + delay;
+  // Returns false when sound is off / page hidden / duplicate within 70ms.
+  gate(name) {
+    if (!state.soundEnabled || document.hidden) return false;
+    const now = performance.now();
+    if (this.lastPlayed[name] && now - this.lastPlayed[name] < 70) return false;
+    this.lastPlayed[name] = now;
+    return Boolean(this.init());
+  }
 
+  playTone(freq, type = 'sine', duration = 0.1, delay = 0, gain = 0.1, endFreq = null) {
+    try {
+      const ctx = this.ctx; if (!ctx) return;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const t = ctx.currentTime + delay;
       osc.type = type;
       osc.frequency.setValueAtTime(freq, t);
-
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + duration);
       g.gain.setValueAtTime(gain, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + duration);
-
-      osc.connect(g);
-      g.connect(this.ctx.destination);
-
-      osc.start(t);
-      osc.stop(t + duration);
-    } catch (e) {
-      // Audio autoplay policy fallback
-    }
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t); osc.stop(t + duration + 0.02);
+    } catch (e) { /* autoplay policy fallback */ }
   }
 
-  click() {
-    this.playTone(600, 'triangle', 0.05, 0, 0.1);
+  click() { if (this.gate('click')) this.playTone(620, 'triangle', 0.045, 0, 0.05, 520); }
+  button() { this.click(); }
+  create() { if (this.gate('create')) { this.playTone(523, 'triangle', 0.09, 0, 0.07); this.playTone(784, 'triangle', 0.12, 0.07, 0.07); } }
+  join() { if (this.gate('join')) { this.playTone(659, 'triangle', 0.09, 0, 0.07); this.playTone(880, 'triangle', 0.12, 0.07, 0.06); } }
+  placeNumber(n) { if (this.gate('place')) this.playTone(320 + n * 14, 'triangle', 0.06, 0, 0.045); }
+  quickFill() { if (this.gate('quickfill')) [440, 554, 659, 880].forEach((f, i) => this.playTone(f, 'triangle', 0.09, i * 0.045, 0.05)); }
+  ready() { if (this.gate('ready')) { this.playTone(784, 'triangle', 0.1, 0, 0.06); this.playTone(1047, 'triangle', 0.14, 0.08, 0.06); } }
+  start() { if (this.gate('start')) [523, 659, 784].forEach((f, i) => this.playTone(f, 'triangle', 0.11, i * 0.06, 0.07)); }
+  // Soft marker strokes synced to the two-stroke X animation.
+  playStroke(delay = 0, gain = 0.05) {
+    try {
+      const ctx = this.ctx; if (!ctx) return;
+      if (!this.noiseBuffer) {
+        const len = Math.floor(ctx.sampleRate * 0.12);
+        this.noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      }
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass'; filter.frequency.value = 2600; filter.Q.value = 0.7;
+      const g = ctx.createGain(); const t = ctx.currentTime + delay;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gain, t + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      src.connect(filter); filter.connect(g); g.connect(ctx.destination);
+      src.start(t); src.stop(t + 0.12);
+    } catch (e) { /* ignore */ }
   }
-
-  placeNumber(n) {
-    // Pitch rises slightly with each placed number
-    const baseFreq = 300 + (n * 16);
-    this.playTone(baseFreq, 'square', 0.08, 0, 0.08);
+  marker() { if (this.gate('marker')) { this.playStroke(0, 0.055); this.playStroke(0.078, 0.05); } }
+  lineSweep() {
+    if (!this.gate('linesweep')) return;
+    this.playTone(500, 'sine', 0.26, 0, 0.05, 980);
+    this.playStroke(0.02, 0.035);
   }
-
   callNumber() {
-    this.playTone(520, 'square', 0.08, 0, 0.15);
-    this.playTone(780, 'square', 0.12, 0.07, 0.15);
+    if (!this.gate('call')) return;
+    this.playTone(520, 'triangle', 0.07, 0, 0.06);
+    this.playTone(780, 'triangle', 0.1, 0.06, 0.055);
   }
-
+  turn() { if (this.gate('turn')) { this.playTone(880, 'sine', 0.08, 0, 0.05); this.playTone(1175, 'sine', 0.1, 0.07, 0.045); } }
+  invalid() { if (this.gate('invalid')) this.playTone(220, 'square', 0.09, 0, 0.035, 185); }
+  rematch() { if (this.gate('rematch')) { this.playTone(659, 'triangle', 0.09, 0, 0.06); this.playTone(988, 'triangle', 0.13, 0.07, 0.06); } }
   lineComplete() {
-    // Fanfare chords
-    const notes = [440, 554.37, 659.25, 880];
-    notes.forEach((freq, idx) => {
-      this.playTone(freq, 'triangle', 0.25, idx * 0.08, 0.2);
-    });
+    if (!this.gate('line')) return;
+    [440, 554.37, 659.25, 880].forEach((f, i) => this.playTone(f, 'triangle', 0.22, i * 0.07, 0.09));
   }
-
   victory() {
-    const melody = [
-      { f: 523.25, d: 0.12, t: 0 },
-      { f: 659.25, d: 0.12, t: 0.12 },
-      { f: 783.99, d: 0.12, t: 0.24 },
-      { f: 1046.50, d: 0.35, t: 0.36 },
-      { f: 783.99, d: 0.12, t: 0.52 },
-      { f: 1046.50, d: 0.5, t: 0.65 },
-    ];
-    melody.forEach((note) => {
-      this.playTone(note.f, 'square', note.d, note.t, 0.15);
-    });
+    if (!this.gate('victory')) return;
+    [{ f: 523.25, d: 0.12, t: 0 }, { f: 659.25, d: 0.12, t: 0.12 },
+     { f: 783.99, d: 0.12, t: 0.24 }, { f: 1046.5, d: 0.35, t: 0.36 },
+     { f: 783.99, d: 0.12, t: 0.52 }, { f: 1046.5, d: 0.5, t: 0.65 }]
+      .forEach((n) => this.playTone(n.f, 'triangle', n.d, n.t, 0.09));
   }
-
   defeat() {
-    const notes = [400, 370, 340, 300];
-    notes.forEach((freq, idx) => {
-      this.playTone(freq, 'sawtooth', 0.25, idx * 0.14, 0.15);
-    });
+    if (!this.gate('defeat')) return;
+    [400, 370, 340, 300].forEach((f, i) => this.playTone(f, 'sine', 0.22, i * 0.13, 0.07));
   }
 }
 
@@ -209,29 +252,42 @@ const sounds = new SoundFX();
 // ==========================================================================
 // 3. HAPTICS & SCREEN SHAKE
 // ==========================================================================
-function triggerHapticFeedback() {
-  if (!state.soundEnabled) return; // vibration follows the sound toggle
-  if ('vibrate' in navigator) {
-    try {
-      navigator.vibrate([200]);
-    } catch (e) {
-      // Ignore vibration error
-    }
-  }
-  // Fallback / complement: CSS Screen Shake
-  triggerScreenShake();
+// Reusable haptic system. Capacitor Haptics when present (future Android
+// app), else the Vibration API. Never blocks, never throws, no stacking:
+// a higher-priority pattern replaces a minor one inside the same window.
+const HAPTIC_PATTERNS = {
+  button:    { pattern: [10], priority: 1 },
+  placement: { pattern: [9], priority: 1 },
+  select:    { pattern: [12], priority: 2 },
+  opponent:  { pattern: [10], priority: 1 },
+  turn:      { pattern: [18], priority: 2 },
+  line:      { pattern: [18, 30, 18], priority: 3 },
+  invalid:   { pattern: [12, 30, 12], priority: 2 },
+  victory:   { pattern: [25, 40, 35, 40, 60], priority: 4 },
+  defeat:    { pattern: [25], priority: 3 },
+};
+let lastHapticAt = 0;
+let lastHapticPriority = 0;
+function hapticsSupported() {
+  return Boolean(window.Capacitor?.Plugins?.Haptics) || ('vibrate' in navigator);
 }
-
-function triggerScreenShake() {
-  if (prefersReducedMotion()) return;
-  document.body.classList.remove('shake-effect');
-  // Trigger DOM reflow to restart animation
-  void document.body.offsetWidth;
-  document.body.classList.add('shake-effect');
-  setTimeout(() => {
-    document.body.classList.remove('shake-effect');
-  }, 450);
+function haptic(name) {
+  if (!state.hapticEnabled || document.hidden) return;
+  const spec = HAPTIC_PATTERNS[name];
+  if (!spec) return;
+  const now = performance.now();
+  // Avoid stacking/repeats: within 90ms only a strictly higher
+  // priority pattern may replace the previous one.
+  if (now - lastHapticAt < 90 && spec.priority <= lastHapticPriority) return;
+  lastHapticAt = now;
+  lastHapticPriority = spec.priority;
+  try {
+    const cap = window.Capacitor?.Plugins?.Haptics;
+    if (cap?.vibrate) { cap.vibrate({ duration: spec.pattern[0] }); return; }
+    if ('vibrate' in navigator) navigator.vibrate(spec.pattern);
+  } catch (e) { /* unsupported: fail silently */ }
 }
+function triggerHapticFeedback() { haptic('opponent'); }
 
 // ==========================================================================
 // 4. CONFETTI EFFECT (NEOBRUTALIST RECTANGLES)
@@ -322,51 +378,89 @@ class Confetti {
 }
 
 let confetti = null;
-const prefersReducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let pendingAction = null; // 'create' | 'join' | 'start' while awaiting server
+const LOADING_LABELS = { create: 'Creating…', join: 'Joining…', start: 'Starting…' };
+const LOADING_BUTTONS = { create: 'btn-create-room', join: 'btn-join-room', start: 'btn-start-game' };
+let loadingLabelTimer = null;
+let loadingSafetyTimer = null;
+let loadingOriginalHTML = null;
+let loadingLabelShown = false;
+
 function setPending(action) {
   pendingAction = action;
-  const c=document.getElementById('btn-create-room'), j=document.getElementById('btn-join-room'), st=document.getElementById('btn-start-game');
-  if(c) c.disabled = action==='create';
-  if(j) j.disabled = action==='join';
-  if(st && action==='start') st.disabled = true;
+  const btn = document.getElementById(LOADING_BUTTONS[action]);
+  // Disable duplicate submissions immediately; the request itself has
+  // already been (or is about to be) emitted with no artificial delay.
+  if (btn) btn.disabled = true;
+  loadingLabelShown = false;
+  loadingOriginalHTML = btn ? btn.innerHTML : null;
+  clearTimeout(loadingLabelTimer);
+  clearTimeout(loadingSafetyTimer);
+  // Only show the loading label if the operation takes noticeable time,
+  // so fast operations never flash "Creating…" for one frame.
+  loadingLabelTimer = setTimeout(() => {
+    if (pendingAction !== action || !btn) return;
+    loadingLabelShown = true;
+    btn.classList.add('is-loading');
+    btn.textContent = LOADING_LABELS[action];
+  }, 150);
+  // Safety: never leave a button stuck if the server reply is lost.
+  loadingSafetyTimer = setTimeout(() => {
+    if (pendingAction === action) {
+      clearPending();
+      showToast('NO RESPONSE', 'The server did not reply. Please try again.', 'error', 2200);
+    }
+  }, 12000);
 }
 function clearPending() {
-  const was=pendingAction; pendingAction=null;
-  const c=document.getElementById('btn-create-room'), j=document.getElementById('btn-join-room');
-  if(c) c.disabled=false; if(j) j.disabled=false;
+  const was = pendingAction;
+  pendingAction = null;
+  clearTimeout(loadingLabelTimer);
+  clearTimeout(loadingSafetyTimer);
+  if (was) {
+    const btn = document.getElementById(LOADING_BUTTONS[was]);
+    if (btn) {
+      btn.classList.remove('is-loading');
+      if (loadingLabelShown && loadingOriginalHTML !== null && was !== 'start') {
+        btn.innerHTML = loadingOriginalHTML;
+      }
+      if (was !== 'start') btn.disabled = false;
+      // Start button enablement/label is owned by updateLobbyUI.
+    }
+  }
+  loadingLabelShown = false;
+  loadingOriginalHTML = null;
   return was;
 }
 
 // ==========================================================================
 // 5. TOAST NOTIFICATIONS
 // ==========================================================================
+let toastTimer = null;
 function clearToasts() {
+  clearTimeout(toastTimer);
   const container = document.getElementById('toast-container');
-  if (container) container.innerHTML = '';
+  if (container) container.textContent = '';
 }
 
-function showToast(title, message, type = 'info', duration = 1200) {
+function showToast(title, message, type = 'info', duration = 1600) {
   const container = document.getElementById('toast-container');
   if (!container) return;
-  // Never stack: a single toast, so it cannot cover board/footer controls.
-  while (container.children.length >= 1) {
-    container.firstElementChild.remove();
-  }
-
+  // Never stack: one toast at a time, in a safe area that does not cover
+  // the room code, headings, banner, start/leave/surrender controls.
+  clearTimeout(toastTimer);
+  container.textContent = '';
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  toast.innerHTML = `
-    <div class="toast-title">${escapeHTML(title)}</div>
-    <div class="toast-msg">${escapeHTML(message)}</div>
-  `;
-
+  const titleEl = document.createElement('div');
+  titleEl.className = 'toast-title';
+  titleEl.textContent = title;
+  const msgEl = document.createElement('div');
+  msgEl.className = 'toast-msg';
+  msgEl.textContent = message;
+  toast.append(titleEl, msgEl);
   container.appendChild(toast);
-
-  setTimeout(() => {
-    // Remove outright: no faded remnant lingering over controls.
-    toast.remove();
-  }, duration);
+  toastTimer = setTimeout(() => toast.remove(), duration);
 }
 
 function escapeHTML(str) {
@@ -395,32 +489,52 @@ let exitConfirmOpen = false;
 let exitConfirmOnYes = null;
 let exitConfirmReturnFocus = null;
 
+let viewTransitionTimer = null;
 function switchView(viewName) {
-  if (viewName === 'result') clearToasts();
+  if (viewName === currentView && screens[viewName]?.classList.contains('active')) {
+    return; // same-screen room_state update: no transition replay
+  }
+  if (viewName === 'result' || viewName === 'game') clearToasts();
   if (viewName !== 'result' && confetti) confetti.stop();
   if (viewName === 'home') {
     document.getElementById('join-error').style.display = 'none';
     clearLocalBoard();
+    resetPolishState();
   } else if (screens.home.classList.contains('active')) {
     document.activeElement?.blur();
   }
   Object.keys(screens).forEach((name) => {
-    if (screens[name]) {
-      screens[name].classList.remove('active');
-    }
+    if (screens[name]) screens[name].classList.remove('active', 'view-enter');
   });
-
-  if (screens[viewName]) {
-    screens[viewName].classList.add('active');
+  const incoming = screens[viewName];
+  if (incoming) {
+    incoming.classList.add('active');
+    // Fade + rise entrance. Purely decorative: input and socket traffic
+    // are never blocked, and a rapid next switch cancels this cleanly.
+    if (!prefersReducedMotion()) {
+      void incoming.offsetWidth; // restart animation reliably
+      incoming.classList.add('view-enter');
+      clearTimeout(viewTransitionTimer);
+      viewTransitionTimer = setTimeout(() => incoming.classList.remove('view-enter'), 280);
+    }
   }
   currentView = viewName;
-  // Game ended / left while the modal was up: it no longer applies.
   if ((viewName === 'home' || viewName === 'result') && exitConfirmOpen) {
     closeExitConfirm(false);
   } else if (exitConfirmOpen) {
     refreshExitConfirmCopy();
   }
   updateHistoryGuard(viewName);
+}
+
+function resetPolishState() {
+  state.prevCalledSet = new Set();
+  state.animatedCalls = new Set();
+  state.prevCompletedLines = new Set();
+  state.pendingCallNumber = null;
+  state.prevLineCount = 0;
+  state.prevTurnPlayerId = null;
+  state.prevLastCalledNumber = null;
 }
 
 // --------------------------------------------------------------------------
@@ -458,7 +572,14 @@ function openExitConfirm(onYes) {
   exitConfirmOnYes = onYes || leaveRoomToHome;
   exitConfirmReturnFocus = document.activeElement;
   refreshExitConfirmCopy();
-  document.getElementById('exit-confirm-overlay').hidden = false;
+  const overlay = document.getElementById('exit-confirm-overlay');
+  overlay.hidden = false;
+  overlay.classList.remove('modal-closing');
+  if (!prefersReducedMotion()) {
+    overlay.classList.remove('modal-opening');
+    void overlay.offsetWidth;
+    overlay.classList.add('modal-opening');
+  }
   // Safe default against mistouch: focus the stay option.
   document.getElementById('exit-confirm-no').focus();
 }
@@ -467,7 +588,9 @@ function closeExitConfirm(restoreFocus = true) {
   if (!exitConfirmOpen) return;
   exitConfirmOpen = false;
   exitConfirmOnYes = null;
-  document.getElementById('exit-confirm-overlay').hidden = true;
+  const overlay = document.getElementById('exit-confirm-overlay');
+  overlay.classList.remove('modal-opening');
+  overlay.hidden = true;
   if (restoreFocus && exitConfirmReturnFocus?.focus) {
     exitConfirmReturnFocus.focus();
   }
@@ -479,6 +602,7 @@ function leaveRoomToHome() {
     state.socket.emit('leave_room', { roomCode: state.currentRoomCode });
   }
   clearSession();
+  clearPending();
   state.currentRoomCode = null;
   state.roomState = null;
   switchView('home');
@@ -629,6 +753,7 @@ function handleSetupCellClick(row, col) {
 
   sounds.init();
   sounds.placeNumber(state.setupNextNum);
+  haptic('placement');
 
   state.setupGrid[row][col] = state.setupNextNum;
   state.setupNextNum++;
@@ -644,6 +769,10 @@ function handleSetupCellClick(row, col) {
   if (cell) {
     cell.className = 'grid-cell filled';
     cell.textContent = state.setupGrid[row][col];
+    if (!prefersReducedMotion()) {
+      cell.animate([{ transform: 'scale(.82)' }, { transform: 'scale(1.08)', offset: .65 },
+        { transform: 'scale(1)' }], { duration: 110, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
     cell.setAttribute('aria-label', `Cell row ${row+1} column ${col+1}, number ${state.setupGrid[row][col]} placed`);
   }
   document.querySelectorAll('#setup-grid .grid-cell.empty').forEach((el)=>{
@@ -665,7 +794,8 @@ function handleSetupCellClick(row, col) {
   }
 
   if (isComplete) {
-    sounds.lineComplete();
+    sounds.ready();
+    haptic('line');
     showToast('GRID READY!', 'All 25 numbers placed. Ready for battle!', 'success');
   }
 }
@@ -687,9 +817,23 @@ function clearLocalBoard() {
 }
 
 function resetSetupGrid() {
-  sounds.click();
-  clearLocalBoard();
+  const container = document.getElementById('setup-grid');
+  const filled = container ? Array.from(container.querySelectorAll('.grid-cell.filled')) : [];
+  // Logical state clears and syncs immediately; only the visual refresh
+  // waits for the short fade-out.
+  state.setupGrid = Array.from({ length: 5 }, () => Array(5).fill(null));
+  state.setupNextNum = 1;
+  state.isReady = false;
   if (state.socket && state.currentRoomCode) state.socket.emit('reset_grid', {});
+  if (filled.length && !prefersReducedMotion() && currentView === 'lobby') {
+    filled.forEach((cell) => cell.animate(
+      [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.9)' }],
+      { duration: 140, easing: 'ease-out', fill: 'forwards' }));
+    setTimeout(() => initSetupGrid(), 145);
+    updateSetupStatusUI();
+  } else {
+    initSetupGrid();
+  }
 }
 
 function quickFillGrid() {
@@ -713,7 +857,15 @@ function quickFillGrid() {
   state.setupNextNum = 26;
   state.isReady = true;
   initSetupGrid();
-  sounds.lineComplete();
+  sounds.quickFill();
+  haptic('placement');
+  if (!prefersReducedMotion()) {
+    document.querySelectorAll('#setup-grid .grid-cell').forEach((cell, i) => {
+      cell.animate([{ transform: 'scale(.6)', opacity: .3 },
+        { transform: 'scale(1.07)', opacity: 1, offset: .7 }, { transform: 'scale(1)', opacity: 1 }],
+        { duration: 150, delay: i * 5, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    });
+  }
 
   if (state.socket && state.currentRoomCode) {
     state.socket.emit('update_grid', {
@@ -729,6 +881,7 @@ function quickFillGrid() {
   showToast('RANDOMIZED!', 'Board auto-filled with numbers 1 to 25!', 'success');
 }
 
+let prevSetupReady = false;
 function updateSetupStatusUI() {
   const nextNumBadge = document.getElementById('setup-next-num');
   const instruction = document.getElementById('setup-instruction');
@@ -749,6 +902,14 @@ function updateSetupStatusUI() {
     }
   }
 
+  // READY badge pop on the transition into ready (not on every update).
+  if (state.isReady && !prevSetupReady && !prefersReducedMotion()) {
+    const pill = document.querySelector('.next-num-pill');
+    pill?.animate([{ transform: 'scale(.88)' }, { transform: 'scale(1.12)', offset: .6 },
+      { transform: 'scale(1)' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  prevSetupReady = state.isReady;
+
   // Update "You" status badge in lobby
   const meStatus = document.getElementById('lobby-player-me-status');
   if (meStatus) {
@@ -765,85 +926,202 @@ function updateSetupStatusUI() {
 // ==========================================================================
 // 8. GAME SCREEN LOGIC (TURN, BOARD & PROGRESS)
 // ==========================================================================
-// Directional marking (prompt sections 9-11): pink called = full X
-// (falling + rising); green completed-line cells show only the stroke(s)
-// of the line(s) they belong to, all directions at intersections.
-function markCell(cell, num, row, col, lines = []) {
-  cell.classList.remove('crossed', 'line-member', 'latest',
-    'horizontal', 'vertical', 'falling', 'rising');
-  if (!state.calledNumbersSet.has(num)) return;
-  cell.classList.add('crossed');
-  cell.classList.toggle('latest', num === state.roomState.lastCalled?.number);
-  const directions = [];
-  if (lines.includes(`row-${row}`)) directions.push('horizontal');
-  if (lines.includes(`col-${col}`)) directions.push('vertical');
-  if (row === col && lines.includes('diag-main')) directions.push('falling');
-  if (row + col === 4 && lines.includes('diag-anti')) directions.push('rising');
-  if (directions.length) cell.classList.add('line-member', ...directions);
-  else cell.classList.add('falling', 'rising'); // pink: complete X
+// Board animation scope (user-approved, only these two changes):
+// 1) animated two-stroke hand-drawn X on confirmed calls, both players;
+// 2) smooth directional line sweep across newly completed lines.
+// Colours/markings otherwise exactly as main: yellow available, pink
+// called, pink + inset green ring completed, blue last-called, no dots.
+// Stable cells exist only so in-progress stroke animations survive
+// room_state updates without being rebuilt.
+const CELL_X_SVG =
+  '<svg class="cell-mark" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+  '<path class="mark-path p-fall" d="M8 8 L92 92" pathLength="1"/>' +
+  '<path class="mark-path p-rise" d="M92 8 L8 92" pathLength="1"/></svg>' +
+  '<span class="cell-num"></span>';
+
+function buildStableCells(container) {
+  if (container.children.length === 25 && container.dataset.stable === '1') {
+    return Array.from(container.children);
+  }
+  container.textContent = '';
+  container.dataset.stable = '1';
+  const cells = [];
+  for (let i = 0; i < 25; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'grid-cell';
+    cell.dataset.row = Math.floor(i / 5);
+    cell.dataset.col = i % 5;
+    cell.innerHTML = CELL_X_SVG;
+    container.appendChild(cell);
+    cells.push(cell);
+  }
+  return cells;
 }
 
-function renderGameBoard() {
+// Completed-line membership for the green ring (unchanged from main).
+function isLineMember(lines, row, col) {
+  return lines.includes(`row-${row}`) || lines.includes(`col-${col}`) ||
+    (row === col && lines.includes('diag-main')) ||
+    (row + col === 4 && lines.includes('diag-anti'));
+}
+
+function updateBoardCell(cell, num, row, col, opts) {
+  const { calledSet, lines = [], latestNumber = null, eligible = false,
+    pending = false, animateCross = false, winning = false,
+    interactive = false } = opts;
+  const called = calledSet.has(num);
+  const lineMember = called && isLineMember(lines, row, col);
+  const key = [num, called ? 1 : 0, lineMember ? 1 : 0,
+    num === latestNumber ? 1 : 0, eligible ? 1 : 0, pending ? 1 : 0,
+    winning ? 1 : 0].join('|');
+  if (cell._stateKey === key && !animateCross) return;
+  cell._stateKey = key;
+  const numEl = cell.querySelector('.cell-num');
+  if (numEl.textContent !== String(num)) numEl.textContent = num;
+  cell.dataset.number = num;
+  cell.classList.toggle('crossed', called);
+  cell.classList.toggle('line-member', lineMember);
+  cell.classList.toggle('latest', called && num === latestNumber && !winning);
+  cell.classList.toggle('winning', winning);
+  cell.classList.toggle('eligible', eligible);
+  cell.classList.toggle('pending-cell', pending);
+  cell.classList.remove('pressed', 'not-my-turn');
+  if (interactive) {
+    cell.setAttribute('role', 'button');
+    cell.setAttribute('tabindex', eligible ? '0' : '-1');
+    cell.setAttribute('aria-disabled', String(!eligible));
+    cell.setAttribute('aria-label', called
+      ? `Number ${num}, already called`
+      : eligible ? `Call number ${num}` : `Number ${num}, waiting for opponent`);
+  } else {
+    cell.removeAttribute('role');
+    cell.removeAttribute('tabindex');
+    cell.removeAttribute('aria-disabled');
+    cell.setAttribute('aria-label', called ? `Number ${num}, called` : `Number ${num}`);
+  }
+  if (animateCross && called && !prefersReducedMotion()) {
+    cell.classList.add('animate-cross');
+    clearTimeout(cell._animTimer);
+    const cleanup = () => cell.classList.remove('animate-cross');
+    cell._animTimer = setTimeout(cleanup, 320);
+    cell.querySelector('.p-rise')?.addEventListener('animationend', cleanup, { once: true });
+  }
+}
+
+// Continuous line-sweep overlay: one path per completed line, drawn
+// start-to-end through the five cell centres in the line's direction.
+// Intersections keep every direction. Final lines stay visible.
+const LINE_COORDS = (line) => {
+  if (line.startsWith('row-')) { const y = 50 + Number(line.slice(4)) * 100; return `M10 ${y} L490 ${y}`; }
+  if (line.startsWith('col-')) { const x = 50 + Number(line.slice(4)) * 100; return `M${x} 10 L${x} 490`; }
+  if (line === 'diag-main') return 'M50 50 L450 450';
+  if (line === 'diag-anti') return 'M450 50 L50 450';
+  return null;
+};
+function syncLineOverlay(svg, lines, animateLines = new Set()) {
+  if (!svg) return;
+  const wanted = new Set(lines.filter((l) => LINE_COORDS(l)));
+  Array.from(svg.children).forEach((path) => {
+    if (!wanted.has(path.dataset.line)) path.remove();
+  });
+  wanted.forEach((line) => {
+    let path = svg.querySelector(`path[data-line="${line}"]`);
+    if (!path) {
+      path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', LINE_COORDS(line));
+      path.setAttribute('pathLength', '1');
+      path.dataset.line = line;
+      path.classList.add('sweep-line');
+      svg.appendChild(path);
+      if (animateLines.has(line) && !prefersReducedMotion()) {
+        path.classList.add('animate-sweep');
+        path.addEventListener('animationend',
+          () => path.classList.remove('animate-sweep'), { once: true });
+        setTimeout(() => path.classList.remove('animate-sweep'), 420);
+      }
+    }
+  });
+}
+
+let gameCells = [];
+let lastSelectHapticAt = 0;
+let callTimeoutTimer = null;
+function ensureGameCells() {
   const container = document.getElementById('game-grid');
+  if (!container) return null;
+  gameCells = buildStableCells(container);
+  if (!container.dataset.bound) {
+    container.dataset.bound = '1';
+    container.addEventListener('pointerdown', (e) => {
+      const cell = e.target.closest('.grid-cell');
+      if (!cell || !cell.classList.contains('eligible')) return;
+      cell.classList.add('pressed');
+      lastSelectHapticAt = performance.now();
+      haptic('select');
+      sounds.init();
+    });
+    const release = (e) => e.target.closest?.('.grid-cell')?.classList.remove('pressed');
+    container.addEventListener('pointerup', release);
+    container.addEventListener('pointercancel', release);
+    container.addEventListener('pointerleave', release, true);
+    container.addEventListener('click', (e) => {
+      const cell = e.target.closest('.grid-cell');
+      if (cell && cell.classList.contains('eligible')) callNumber(Number(cell.dataset.number));
+    });
+    container.addEventListener('keydown', (e) => {
+      const cell = e.target.closest('.grid-cell');
+      if (cell && cell.classList.contains('eligible') &&
+          (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        callNumber(Number(cell.dataset.number));
+      }
+    });
+  }
+  return container;
+}
+
+function renderGameBoard(anim = {}) {
+  const container = ensureGameCells();
   if (!container || !state.roomState?.me?.grid) return;
   const myGrid = state.roomState.me.grid;
   const calledSet = state.calledNumbersSet;
   const isMyTurn = state.roomState.currentTurnPlayerId === state.roomState.me.id;
   const myLines = state.roomState.me.completedLines || [];
-  // Red-dot eligibility (prompt section 8): playing + own turn + connected
-  // + no pending call. Uncalled is checked per cell below.
   const canCall = state.roomState.status === 'playing' && isMyTurn &&
     Boolean(state.socket?.connected) && !state.callPending;
-  container.innerHTML = '';
+  const latestNumber = state.roomState.lastCalled?.number ?? null;
+  const newlyCalled = anim.newlyCalled || new Set();
 
   for (let r = 0; r < 5; r++) {
     for (let c = 0; c < 5; c++) {
       const num = myGrid[r][c];
-      const isCrossed = calledSet.has(num);
-
-      const cell = document.createElement('div');
-      cell.className = 'grid-cell';
-      cell.innerHTML = `<span class="cell-num">${num}</span>`;
-      cell.dataset.number = num;
-      cell.setAttribute('role', 'button');
-      const eligible = canCall && !isCrossed;
-      cell.setAttribute('tabindex', eligible ? '0' : '-1');
-      cell.setAttribute('aria-label', isCrossed ? `Number ${num}, already called` : (eligible ? `Call number ${num}` : `Number ${num}, waiting for opponent`));
-      cell.setAttribute('aria-disabled', String(!eligible));
-
-      markCell(cell, num, r, c, myLines);
-      if (!isMyTurn) cell.classList.add('not-my-turn');
-
-      if (eligible) {
-        cell.addEventListener('click', () => callNumber(num));
-        cell.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); callNumber(num); }
-        });
-      }
-
-      container.appendChild(cell);
+      updateBoardCell(gameCells[r * 5 + c], num, r, c, {
+        calledSet, lines: myLines, latestNumber,
+        eligible: canCall && !calledSet.has(num),
+        pending: state.callPending && state.pendingCallNumber === num,
+        animateCross: newlyCalled.has(num),
+        interactive: true,
+      });
     }
   }
+  syncLineOverlay(document.getElementById('game-line-overlay'),
+    myLines, anim.newlyLines || new Set());
 
-  // Update Turn Banner
   const turnBanner = document.getElementById('game-turn-banner');
   const turnText = document.getElementById('game-turn-text');
   if (turnBanner && turnText) {
-    if (isMyTurn) {
-      turnBanner.className = 'card turn-banner my-turn tilt-left';
-      turnText.textContent = 'YOUR TURN \u00b7 TAP YELLOW';
-    } else {
-      const oppName = state.roomState.opponent ? state.roomState.opponent.name : 'Opponent';
-      turnBanner.className = 'card turn-banner opp-turn tilt-right';
-      turnText.textContent = `${oppName.toUpperCase()}'S TURN \u00b7 WAITING`;
-    }
+    const oppName = state.roomState.opponent ? state.roomState.opponent.name : 'Opponent';
+    const text = isMyTurn ? 'YOUR TURN \u00b7 TAP YELLOW'
+      : `${oppName.toUpperCase()}'S TURN \u00b7 WAITING`;
+    const cls = isMyTurn ? 'card turn-banner my-turn tilt-left'
+      : 'card turn-banner opp-turn tilt-right';
+    if (turnText.textContent !== text) turnText.textContent = text;
+    if (turnBanner.className !== cls) turnBanner.className = cls;
   }
-
-  // Update BINGO Letters Progress
-  updateBingoLettersProgress();
+  updateBingoLettersProgress(anim);
 }
 
-function updateBingoLettersProgress() {
+function updateBingoLettersProgress(anim = {}) {
   if (!state.roomState) return;
 
   // During play, show only the current player's progress. Both players'
@@ -853,7 +1131,15 @@ function updateBingoLettersProgress() {
   document.getElementById('game-my-name').textContent = player?.name || 'Guest';
   document.getElementById('game-my-lines-count').textContent = `${count}/5`;
   document.querySelectorAll('#my-bingo-letters .bingo-tile').forEach((tile, index) => {
+    const wasStruck = tile.classList.contains('struck');
     tile.classList.toggle('struck', index < count);
+    if (index < count && !wasStruck && anim.lettersFrom !== undefined &&
+        index >= anim.lettersFrom && !prefersReducedMotion()) {
+      tile.animate([{ transform: 'scale(.9)' }, { transform: 'scale(1.1)', offset: .55 },
+        { transform: 'scale(1)' }],
+        { duration: 195, delay: (index - anim.lettersFrom) * 40,
+          easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
   });
 }
 
@@ -863,22 +1149,34 @@ function callNumber(num) {
   if (state.roomState.currentTurnPlayerId !== state.roomState.me?.id) return;
   if (state.calledNumbersSet.has(num)) return;
   state.callPending = true;
-  sounds.callNumber();
-  state.socket.emit('call_number', {
-    roomCode: state.currentRoomCode,
-    number: num,
-  });
-  renderGameBoard(); // dots vanish immediately while the call is pending
-  // Safety: never leave the board locked if the server reply is lost.
-  setTimeout(() => {
-    if (state.callPending) { state.callPending = false; renderGameBoard(); }
+  state.pendingCallNumber = num;
+  if (performance.now() - lastSelectHapticAt > 350) haptic('select');
+  // Emit immediately; never wait for press/cross animations.
+  state.socket.emit('call_number', { roomCode: state.currentRoomCode, number: num });
+  renderGameBoard(); // pending acknowledgement, duplicates blocked
+  clearTimeout(callTimeoutTimer);
+  callTimeoutTimer = setTimeout(() => {
+    if (state.callPending && state.pendingCallNumber === num) {
+      state.callPending = false;
+      state.pendingCallNumber = null;
+      haptic('invalid');
+      sounds.invalid();
+      showToast('CALL NOT CONFIRMED', 'Connection hiccup. Tap the number again.', 'error', 2200);
+      renderGameBoard();
+    }
   }, 5000);
+}
+
+function clearCallPending() {
+  state.callPending = false;
+  state.pendingCallNumber = null;
+  clearTimeout(callTimeoutTimer);
 }
 
 // ==========================================================================
 // 9. RESULT SCREEN & BOARD REVEAL
 // ==========================================================================
-function renderResultScreen(firstRender) {
+function renderResultScreen(firstRender, anim = {}) {
   if (!state.roomState) return;
 
   const heroCard = document.getElementById('result-hero-card');
@@ -891,7 +1189,7 @@ function renderResultScreen(firstRender) {
   const isWinner = state.roomState.winnerId === state.roomState.me?.id;
 
   if (isWinner) {
-    if (firstRender) sounds.victory();
+    if (firstRender) { sounds.victory(); haptic('victory'); }
     // Original celebration: 120 neobrutalist rectangles. Keyed once per
     // finished game so a missed firstRender can never swallow it, and
     // repeat room_state updates (rematch requests) never refire it.
@@ -907,7 +1205,7 @@ function renderResultScreen(firstRender) {
     emoji.innerHTML = '<svg viewBox="0 0 120 84" aria-hidden="true"><defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset=".55" stop-color="#f5b301"/><stop offset="1" stop-color="#c47f02"/></linearGradient></defs><g fill="none" stroke="#b8860b" stroke-width="3" stroke-linecap="round"><path d="M28 74C16 62 12 46 15 28M92 74c12-12 16-28 13-46"/></g><g fill="#d9a514"><ellipse cx="14" cy="24" rx="3.6" ry="7" transform="rotate(-18 14 24)"/><ellipse cx="17" cy="34" rx="4" ry="8" transform="rotate(-32 17 34)"/><ellipse cx="19" cy="50" rx="4" ry="8" transform="rotate(-48 19 50)"/><ellipse cx="21" cy="57" rx="3.6" ry="7" transform="rotate(-56 21 57)"/><ellipse cx="25" cy="64" rx="4" ry="8" transform="rotate(-62 25 64)"/><ellipse cx="106" cy="24" rx="3.6" ry="7" transform="rotate(18 106 24)"/><ellipse cx="103" cy="34" rx="4" ry="8" transform="rotate(32 103 34)"/><ellipse cx="101" cy="50" rx="4" ry="8" transform="rotate(48 101 50)"/><ellipse cx="99" cy="57" rx="3.6" ry="7" transform="rotate(56 99 57)"/><ellipse cx="95" cy="64" rx="4" ry="8" transform="rotate(62 95 64)"/></g><path d="M40 8h40v18a20 20 0 0 1-40 0z" fill="url(#gold)" stroke="#8a5d00" stroke-width="2"/><path d="M40 13H28a13 13 0 0 0 15 16M80 13h12a13 13 0 0 1-15 16" fill="none" stroke="#d9a514" stroke-width="5" stroke-linecap="round"/><ellipse cx="51" cy="19" rx="5" ry="10" fill="rgba(255,255,255,.55)" transform="rotate(-12 51 19)"/><path d="M48 8h24" stroke="#fff0b3" stroke-width="3" stroke-linecap="round"/><path d="M60 46v8M46 76h28M50 54h20l3 22H47z" fill="url(#gold)" stroke="#8a5d00" stroke-width="2" stroke-linejoin="round"/></svg>'; emoji.classList.remove('result-ball');
     title.textContent = 'BINGO! YOU WON!';
   } else {
-    if (firstRender) sounds.defeat();
+    if (firstRender) { sounds.defeat(); haptic('defeat'); }
     heroCard.className = 'card result-card bg-pink tilt-right';
     emoji.innerHTML = '<svg viewBox="0 0 120 84" aria-hidden="true"><defs><linearGradient id="silver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f6f8"/><stop offset=".55" stop-color="#b9c1ca"/><stop offset="1" stop-color="#7e8894"/></linearGradient></defs><path d="M48 4l12 24L72 4h13L66 42H54L35 4z" fill="#3a3f47"/><g fill="none" stroke="#8b96a1" stroke-width="3" stroke-linecap="round"><path d="M30 78C18 66 14 50 17 32M90 78c12-12 16-28 13-46"/></g><g fill="#9aa5b1"><ellipse cx="19" cy="38" rx="4" ry="8" transform="rotate(-32 19 38)"/><ellipse cx="21" cy="54" rx="4" ry="8" transform="rotate(-48 21 54)"/><ellipse cx="101" cy="38" rx="4" ry="8" transform="rotate(32 101 38)"/><ellipse cx="99" cy="54" rx="4" ry="8" transform="rotate(48 99 54)"/></g><circle cx="60" cy="54" r="24" fill="url(#silver)" stroke="#6e7883" stroke-width="2"/><circle cx="60" cy="54" r="18" fill="none" stroke="#eef1f4" stroke-width="2"/><text x="60" y="65" text-anchor="middle" font-size="30" font-weight="800" font-style="italic" fill="#2e343c">2</text></svg>'; emoji.classList.remove('result-ball');
 
@@ -945,6 +1243,7 @@ function renderResultScreen(firstRender) {
     rematchText.textContent = 'Waiting for your opponent';
   } else {
     rematchBtn.disabled = false;
+    rematchBtn.classList.remove('is-loading');
     state.waitingTabShown = false;
     rematchBtn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3v5h-5"/></svg> REMATCH';
     if (oppAccepted) {
@@ -954,43 +1253,43 @@ function renderResultScreen(firstRender) {
     }
   }
 
-  renderRevealGrid();
+  renderRevealGrid(false, anim.newlyLines || new Set());
 }
 
-function renderRevealGrid() {
+let revealCells = [];
+function renderRevealGrid(animateTab = false, animateLines = new Set()) {
   const container = document.getElementById('reveal-grid-container');
   if (!container || !state.roomState) return;
-
   const player = state.activeRevealTab === 'me' ? state.roomState.me : state.roomState.opponent;
   const gridToShow = player?.grid;
   const playerLines = player?.completedLines || [];
-
-  container.innerHTML = '';
-
+  const overlay = document.getElementById('reveal-line-overlay');
   if (!gridToShow) {
+    container.dataset.stable = '';
     container.innerHTML = '<div style="grid-column: span 5; text-align: center; padding: 20px;">Board not available.</div>';
+    revealCells = [];
+    syncLineOverlay(overlay, []);
     return;
   }
-
-  const calledSet = state.calledNumbersSet;
-
+  revealCells = buildStableCells(container);
+  const surrendered = /surrender|disconnected|did not/.test(state.roomState.winReason || '');
+  const latestNumber = state.roomState.lastCalled?.number ?? null;
   for (let r = 0; r < 5; r++) {
     for (let c = 0; c < 5; c++) {
       const num = gridToShow[r][c];
-      const isCrossed = calledSet.has(num);
-
-      const cell = document.createElement('div');
-      cell.className = 'grid-cell';
-      cell.innerHTML = `<span class="cell-num">${num}</span>`;
-      cell.setAttribute('aria-label', isCrossed ? `Number ${num}, called` : `Number ${num}`);
-
-      markCell(cell, num, r, c, playerLines);
-      const surrendered = /surrender|disconnected|did not/.test(state.roomState.winReason || '');
-      if (!surrendered && num === state.roomState.lastCalled?.number) cell.classList.add('winning');
-      else cell.classList.remove('latest');
-
-      container.appendChild(cell);
+      updateBoardCell(revealCells[r * 5 + c], num, r, c, {
+        calledSet: state.calledNumbersSet, lines: playerLines, latestNumber,
+        winning: !surrendered && num === latestNumber, interactive: false,
+      });
     }
+  }
+  // Final directional lines; only a just-completed winning line sweeps.
+  syncLineOverlay(overlay, playerLines,
+    state.activeRevealTab === 'me' ? animateLines : new Set());
+  if (animateTab && !prefersReducedMotion()) {
+    container.animate([{ opacity: .35, transform: 'translateY(6px) scale(.995)' },
+      { opacity: 1, transform: 'translateY(0) scale(1)' }],
+      { duration: 200, easing: 'cubic-bezier(.22,1,.36,1)' });
   }
 }
 
@@ -1035,7 +1334,8 @@ function initSocket() {
         });
       }
     } else if (state.currentRoomCode && state.sessionId) {
-      // Socket.IO reconnected with a fresh socket: rebind to our room.
+        state.expectSnapshot = true;
+        // Socket.IO reconnected with a fresh socket: rebind to our room.
       socket.emit('reconnect_session', {
         roomCode: state.currentRoomCode,
         sessionId: state.sessionId,
@@ -1045,7 +1345,7 @@ function initSocket() {
 
   socket.on('disconnect', (reason) => {
     console.warn('[Socket] Disconnected:', reason);
-    state.callPending = false;
+    clearCallPending();
     if (state.roomState?.status === 'playing') renderGameBoard();
     if (connBanner && connBannerText) {
       connBannerText.textContent = 'Reconnecting to server...';
@@ -1063,8 +1363,9 @@ function initSocket() {
 
   socket.on('error_message', ({ message }) => {
     clearPending();
-    if (state.callPending) { state.callPending = false; renderGameBoard(); }
-    sounds.click();
+    if (state.callPending) { clearCallPending(); renderGameBoard(); }
+    haptic('invalid');
+    sounds.invalid();
     showToast('ALERT', message, 'error');
     const joinError = document.getElementById('join-error');
     const homeActive = document.getElementById('screen-home')?.classList.contains('active');
@@ -1075,6 +1376,9 @@ function initSocket() {
   });
 
   socket.on('toast_message', ({ title, message, type }) => {
+    // The turn banner already announces game start; a toast would only
+    // cover the board.
+    if (/game started/i.test(title || '')) return;
     showToast(title, message, type || 'info');
   });
 
@@ -1083,7 +1387,7 @@ function initSocket() {
     state.currentRoomCode = roomCode;
     state.isOwner = true;
     saveSession(sessionId, roomCode);
-    showToast('ROOM CREATED', `Code: ${roomCode}. Waiting for friend to join!`, 'success');
+    sounds.create();
   });
 
   socket.on('room_joined', ({ roomCode, playerId, sessionId }) => {
@@ -1091,11 +1395,12 @@ function initSocket() {
     state.currentRoomCode = roomCode;
     state.isOwner = false;
     saveSession(sessionId, roomCode);
-    showToast('ROOM JOINED', `Successfully joined room ${roomCode}!`, 'success');
+    sounds.join();
   });
 
   socket.on('reconnect_success', ({ roomCode, playerId, sessionId }) => {
     clearPending();
+    state.expectSnapshot = true;
     state.currentRoomCode = roomCode;
     saveSession(sessionId, roomCode);
     showToast('RECONNECTED', `Restored session in room ${roomCode}`, 'success');
@@ -1117,7 +1422,6 @@ function initSocket() {
   // Specific gameplay events
   socket.on('number_called', ({ calledNumber, callerId, callerName, nextTurnPlayerId }) => {
     state.calledNumbersSet.add(calledNumber);
-
     const tickerNum = document.getElementById('last-called-badge');
     const tickerName = document.getElementById('last-caller-text');
     if (tickerNum) tickerNum.textContent = calledNumber;
@@ -1126,15 +1430,35 @@ function initSocket() {
       const isMe = callerId === state.roomState?.me?.id;
       tickerName.textContent = isMe ? 'by YOU' : `by\u00a0${callerName}`;
     }
+    if (state.prevLastCalledNumber !== calledNumber && !prefersReducedMotion()) {
+      tickerNum?.animate([{ transform: 'scale(.85)' },
+        { transform: 'scale(1.06)', offset: .6 }, { transform: 'scale(1)' }],
+        { duration: 175, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+    state.prevLastCalledNumber = calledNumber;
 
-    // If opponent called number, vibrate device and trigger screen shake!
+    // Exactly once per newly called number per round. If room_state
+    // arrived first, animatedCalls already contains it.
+    if (state.animatedCalls.has(calledNumber)) return;
+    state.animatedCalls.add(calledNumber);
+    sounds.marker();
     const isOpponent = callerId !== state.roomState?.me?.id;
-    if (isOpponent) {
-      triggerHapticFeedback();
-      sounds.callNumber();
-
-    } else {
-      sounds.callNumber();
+    if (isOpponent) haptic('opponent');
+    // Locate the number on THIS player's board and draw the X now;
+    // the following room_state normalises ring/latest/turn state on
+    // the same stable cell without restarting the strokes.
+    ensureGameCells();
+    const cell = gameCells.find((el) => Number(el.dataset.number) === calledNumber);
+    if (cell && currentView === 'game') {
+      gameCells.forEach((el) => el.classList.remove('latest'));
+      cell.classList.remove('eligible', 'pressed', 'pending-cell');
+      cell.classList.add('crossed', 'latest');
+      cell._stateKey = null;
+      if (!prefersReducedMotion()) {
+        cell.classList.add('animate-cross');
+        clearTimeout(cell._animTimer);
+        cell._animTimer = setTimeout(() => cell.classList.remove('animate-cross'), 320);
+      }
     }
   });
 
@@ -1143,9 +1467,10 @@ function initSocket() {
 }
 
 function syncRoomState(roomData) {
-  state.callPending = false;
   const hadPrevState = Boolean(state.roomState && state.roomState.roomCode === roomData.roomCode);
   const prevOppReady = Boolean(state.roomState?.opponent?.ready);
+  const prevOpponentPresent = Boolean(state.roomState?.opponent);
+  const prevOppRematch = Boolean(state.roomState?.rematchRequests?.includes(state.roomState?.opponent?.id));
   const prevStatus = state.roomState?.status;
   if (roomData.status === 'playing') clearPending();
   if (roomData.status !== 'gameover') state.celebratedKey = null;
@@ -1154,14 +1479,35 @@ function syncRoomState(roomData) {
     document.getElementById('tab-my-board').classList.add('active');
     document.getElementById('tab-opp-board').classList.remove('active');
   }
+  if (hadPrevState && roomData.status === 'playing' && prevStatus === 'lobby') {
+    resetPolishState();
+    sounds.start();
+    haptic('turn');
+  } else if (hadPrevState && roomData.status === 'lobby' &&
+             (prevStatus === 'playing' || prevStatus === 'gameover')) {
+    resetPolishState();
+    sounds.rematch();
+  }
+
+  // Non-board polish diffs: BINGO letters, turn change, last-call bar.
+  const lineCount = Math.min(5, roomData.me?.lineCount || 0);
+  const lettersFrom = (hadPrevState && roomData.status === 'playing' &&
+    lineCount > state.prevLineCount) ? state.prevLineCount : undefined;
+  const turnChanged = Boolean(hadPrevState && state.prevTurnPlayerId &&
+    roomData.currentTurnPlayerId &&
+    state.prevTurnPlayerId !== roomData.currentTurnPlayerId &&
+    roomData.status === 'playing');
+  const myTurnBegan = turnChanged && roomData.currentTurnPlayerId === roomData.me?.id;
+  const lastCalledNumber = roomData.lastCalled?.number ?? null;
+  const lastCalledChanged = hadPrevState && lastCalledNumber !== null &&
+    state.prevLastCalledNumber !== lastCalledNumber;
+
   state.roomState = roomData;
   state.currentRoomCode = roomData.roomCode;
   state.calledNumbersSet = new Set(roomData.calledNumbers || []);
   state.isOwner = roomData.ownerId === roomData.me?.id;
 
   // Restore local setup grid if server already has it (e.g. on reconnect).
-  // Only when the local board is empty: a partial grid echoed back by the
-  // server must never clobber in-progress manual placement.
   if (roomData.status === 'lobby' && roomData.me?.grid &&
       (!state.isReady || state.setupNextNum === 1) &&
       countPlacedCells() === 0) {
@@ -1172,19 +1518,32 @@ function syncRoomState(roomData) {
   } else if (roomData.status === 'lobby' &&
              (prevStatus === 'playing' || prevStatus === 'gameover') &&
              !roomData.me?.grid) {
-    // Server reset us to a clean lobby (rematch / opponent left):
-    // clear the stale local board to match.
     state.setupGrid = Array.from({ length: 5 }, () => Array(5).fill(null));
     state.setupNextNum = 1;
     state.isReady = false;
     initSetupGrid();
   }
 
-  // Notify if opponent just became ready
+  // Opponent joined / became ready / wants rematch.
+  if (hadPrevState && !prevOpponentPresent && roomData.opponent &&
+      roomData.status === 'lobby') {
+    sounds.join();
+    haptic('turn');
+    const nameEl = document.getElementById('lobby-player-opp-name');
+    if (nameEl && !prefersReducedMotion()) {
+      requestAnimationFrame(() => nameEl.animate(
+        [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+        { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' }));
+    }
+  }
   const currentOppReady = Boolean(roomData.opponent?.ready);
   if (hadPrevState && prevStatus === 'lobby' && !prevOppReady && currentOppReady) {
-    sounds.lineComplete();
+    sounds.ready();
     showToast('OPPONENT READY!', `${roomData.opponent.name} completed their grid!`, 'success');
+  }
+  const oppRematch = Boolean(roomData.rematchRequests?.includes(roomData.opponent?.id));
+  if (hadPrevState && !prevOppRematch && oppRematch && roomData.status === 'gameover') {
+    sounds.rematch();
   }
 
   // Persistent opponent-disconnected indicator (reuses conn banner)
@@ -1199,17 +1558,63 @@ function syncRoomState(roomData) {
     }
   }
 
-  // Synchronize view according to server status
+  if (lettersFrom !== undefined) {
+    sounds.lineComplete();
+    haptic('line');
+  } else if (myTurnBegan) {
+    sounds.turn();
+    haptic('turn');
+  }
+
+  // Board animation diffs (authoritative): newly called numbers not
+  // already animated via number_called, and newly completed lines.
+  const isSnapshot = state.expectSnapshot || !hadPrevState;
+  const newCalledSet = new Set(roomData.calledNumbers || []);
+  const newlyCalled = new Set();
+  if (isSnapshot) {
+    state.animatedCalls = new Set(newCalledSet);
+  } else {
+    newCalledSet.forEach((n) => {
+      if (!state.prevCalledSet.has(n) && !state.animatedCalls.has(n)) {
+        newlyCalled.add(n);
+        state.animatedCalls.add(n);
+      }
+    });
+  }
+  const myLinesNow = roomData.me?.completedLines || [];
+  const newlyLines = new Set(isSnapshot ? []
+    : myLinesNow.filter((l) => !state.prevCompletedLines.has(l)));
+  if (newlyCalled.size && roomData.status === 'playing') sounds.marker();
+  if (newlyLines.size) sounds.lineSweep();
+
+  const anim = { lettersFrom, turnChanged, lastCalledChanged, newlyCalled, newlyLines };
   if (roomData.status === 'lobby') {
     switchView('lobby');
     updateLobbyUI(roomData);
   } else if (roomData.status === 'playing') {
     switchView('game');
-    updateGameUI(roomData);
+    updateGameUI(roomData, anim);
   } else if (roomData.status === 'gameover') {
     switchView('result');
-    renderResultScreen(prevStatus !== 'gameover');
+    renderResultScreen(prevStatus !== 'gameover', anim);
   }
+
+  if (turnChanged && roomData.status === 'playing' && !prefersReducedMotion()) {
+    document.getElementById('game-turn-text')?.animate(
+      [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 170, easing: 'cubic-bezier(.22,1,.36,1)' });
+  }
+  state.prevCalledSet = newCalledSet;
+  state.prevCompletedLines = new Set(myLinesNow);
+  state.expectSnapshot = false;
+  if (state.callPending &&
+      (newCalledSet.has(state.pendingCallNumber) || roomData.status !== 'playing' ||
+       roomData.currentTurnPlayerId !== roomData.me?.id)) {
+    clearCallPending();
+  }
+  state.prevLineCount = lineCount;
+  state.prevTurnPlayerId = roomData.currentTurnPlayerId || null;
+  state.prevLastCalledNumber = lastCalledNumber;
 }
 
 function updateLobbyUI(room) {
@@ -1272,6 +1677,16 @@ function updateLobbyUI(room) {
 
   const canStart = state.isOwner && bothReady && room.opponent?.connected;
   startBtn.disabled = !canStart || pendingAction === 'start';
+  if (pendingAction === 'start' && loadingLabelShown) {
+    startBtn.textContent = 'Starting…';
+    return;
+  }
+  // Brief readiness cue when START first becomes available.
+  if (canStart && !updateLobbyUI._wasCanStart && !prefersReducedMotion()) {
+    startBtn.animate([{ transform: 'scale(.97)' }, { transform: 'scale(1.03)', offset: .6 },
+      { transform: 'scale(1)' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  updateLobbyUI._wasCanStart = canStart;
   if (!room.opponent) startBtn.textContent = '◌ WAITING FOR PLAYER';
   else if (!room.opponent.connected) startBtn.textContent = 'Reconnecting…';
   else if (!room.me.ready) startBtn.textContent = '◌ COMPLETE YOUR GRID';
@@ -1279,32 +1694,74 @@ function updateLobbyUI(room) {
   else startBtn.textContent = state.isOwner ? '▶ START GAME' : '◌ WAITING FOR HOST';
 }
 
-function updateGameUI(room) {
+function updateGameUI(room, anim = {}) {
   const roomTag = document.getElementById('game-room-code');
-  if (roomTag) roomTag.textContent = room.roomCode;
-
-  // Restore LAST CALLED after refresh/reconnect from server history.
+  if (roomTag && roomTag.textContent !== room.roomCode) roomTag.textContent = room.roomCode;
   const called = room.calledNumbers || [];
   const tickerNum = document.getElementById('last-called-badge');
   const tickerName = document.getElementById('last-caller-text');
   if (tickerNum && tickerName) {
     if (called.length) {
-      tickerNum.textContent = called[called.length - 1];
-      tickerName.textContent = room.lastCalled ? 'by\u00a0' + room.lastCalled.callerName : '';
+      const last = String(called[called.length - 1]);
+      if (tickerNum.textContent !== last) tickerNum.textContent = last;
+      const caller = room.lastCalled ? 'by\u00a0' + room.lastCalled.callerName : '';
+      if (tickerName.textContent !== caller &&
+          !(room.lastCalled?.callerId === room.me?.id && tickerName.textContent === 'by YOU')) {
+        tickerName.textContent = caller;
+      }
+      if (anim.lastCalledChanged && !prefersReducedMotion()) {
+        tickerNum.animate(
+          [{ transform: 'scale(.85)' }, { transform: 'scale(1.06)', offset: .6 },
+           { transform: 'scale(1)' }],
+          { duration: 175, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
     } else {
       tickerNum.textContent = '—';
       tickerName.textContent = 'Waiting for first turn';
     }
   }
-  const bt=document.getElementById('game-board-title'); if(bt) bt.textContent=(room.me?.name||'Your')+"'s board";
-  renderGameBoard();
+  const bt = document.getElementById('game-board-title');
+  if (bt) {
+    const title = (room.me?.name || 'Your') + "'s board";
+    if (bt.textContent !== title) bt.textContent = title;
+  }
+  renderGameBoard(anim);
 }
 
 // ==========================================================================
 // 11. DOM EVENT LISTENERS & BINDINGS
 // ==========================================================================
 document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('rules').onclick = () => document.getElementById('help').showModal();
+  applyReducedMotionClass();
+  try {
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
+      if (state.reducedMotionPref === null) applyReducedMotionClass();
+      if (window.syncSettingsUI) window.syncSettingsUI();
+    });
+  } catch (e) {}
+  // Home entrance: short fade/rise, interactive immediately.
+  if (!prefersReducedMotion()) {
+    document.getElementById('screen-home')?.classList.add('view-enter');
+    setTimeout(() => document.getElementById('screen-home')?.classList.remove('view-enter'), 320);
+  }
+  // Every button: light haptic on pointer-down (visual press is CSS
+  // :active). Actions still fire through the normal click path, so
+  // destructive actions never trigger on pointer-down and nothing
+  // can double-fire.
+  document.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest('button');
+    if (btn && !btn.disabled) { sounds.init(); haptic('button'); }
+  }, true);
+  document.getElementById('rules').onclick = () => {
+    sounds.click();
+    const dlg = document.getElementById('help');
+    dlg.showModal();
+    if (!prefersReducedMotion()) {
+      dlg.animate([{ opacity: 0, transform: 'translateY(10px) scale(.98)' },
+        { opacity: 1, transform: 'translateY(0) scale(1)' }],
+        { duration: 210, easing: 'cubic-bezier(.22,1,.36,1)' });
+    }
+  };
   const fitViewport = () => {
     const height = window.visualViewport.height;
     document.documentElement.style.setProperty('--height', height + 'px');
@@ -1370,16 +1827,71 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   } catch (e) {}
 
-  // Toggle Sound Button
+  // Settings popover (sound button): Sound / Haptic / Reduced motion.
+  // Header keeps exactly two buttons; preferences persist locally.
   const soundBtn = document.getElementById('sound-toggle-btn');
-  if (soundBtn) {
-    soundBtn.classList.toggle('muted', !state.soundEnabled); soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
-    soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
-    soundBtn.addEventListener('click', () => {
+  const settingsPop = document.getElementById('settings-pop');
+  window.syncSettingsUI = function syncSettingsUI() {
+    if (soundBtn) {
+      soundBtn.classList.toggle('muted', !state.soundEnabled);
+      soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
+      soundBtn.title = state.soundEnabled ? 'Sound on — settings' : 'Sound off — settings';
+      soundBtn.setAttribute('aria-label', soundBtn.title);
+    }
+    const setSwitch = (id, on) => {
+      const el = document.getElementById(id);
+      if (el) el.setAttribute('aria-checked', String(Boolean(on)));
+    };
+    setSwitch('set-sound', state.soundEnabled);
+    setSwitch('set-haptic', state.hapticEnabled);
+    setSwitch('set-motion', prefersReducedMotion());
+    const hapticRow = document.getElementById('set-haptic');
+    if (hapticRow && !hapticsSupported()) hapticRow.hidden = true;
+  };
+  syncSettingsUI();
+  if (soundBtn && settingsPop) {
+    soundBtn.setAttribute('aria-haspopup', 'true');
+    soundBtn.setAttribute('aria-expanded', 'false');
+    const closeSettings = () => {
+      settingsPop.hidden = true;
+      soundBtn.setAttribute('aria-expanded', 'false');
+    };
+    soundBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const opening = settingsPop.hidden;
+      settingsPop.hidden = !opening;
+      soundBtn.setAttribute('aria-expanded', String(opening));
+      if (opening && !prefersReducedMotion()) {
+        settingsPop.animate([{ opacity: 0, transform: 'translateY(-6px) scale(.98)' },
+          { opacity: 1, transform: 'translateY(0) scale(1)' }],
+          { duration: 170, easing: 'cubic-bezier(.22,1,.36,1)' });
+      }
+      sounds.click();
+    });
+    document.addEventListener('click', (e) => {
+      if (!settingsPop.hidden && !settingsPop.contains(e.target)) closeSettings();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !settingsPop.hidden) closeSettings();
+    });
+    document.getElementById('set-sound')?.addEventListener('click', () => {
       state.soundEnabled = !state.soundEnabled;
       localStorage.setItem(STORAGE_KEY_SOUND, state.soundEnabled ? 'true' : 'false');
-      soundBtn.classList.toggle('muted', !state.soundEnabled); soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
-      soundBtn.setAttribute('aria-pressed', String(state.soundEnabled));
+      syncSettingsUI();
+      sounds.click(); // audible confirmation when turning sound on
+    });
+    document.getElementById('set-haptic')?.addEventListener('click', () => {
+      state.hapticEnabled = !state.hapticEnabled;
+      localStorage.setItem(STORAGE_KEY_HAPTIC, state.hapticEnabled ? 'true' : 'false');
+      syncSettingsUI();
+      if (state.hapticEnabled) haptic('turn'); // feel the confirmation
+      sounds.click();
+    });
+    document.getElementById('set-motion')?.addEventListener('click', () => {
+      state.reducedMotionPref = !prefersReducedMotion();
+      localStorage.setItem(STORAGE_KEY_REDUCED_MOTION, String(state.reducedMotionPref));
+      applyReducedMotionClass();
+      syncSettingsUI();
       sounds.click();
     });
   }
@@ -1460,13 +1972,11 @@ document.addEventListener('DOMContentLoaded', () => {
       sounds.click();
       if (!state.currentRoomCode) return;
       navigator.clipboard.writeText(state.currentRoomCode).then(() => {
-        const orig = btnCopy.textContent;
+        const orig = btnCopy.innerHTML;
         btnCopy.textContent = '✓ COPIED!';
         showToast('COPIED!', `Room code ${state.currentRoomCode} copied to clipboard!`, 'success');
-        setTimeout(() => {
-          btnCopy.textContent = orig;
-        }, 2000);
-      });
+        setTimeout(() => { btnCopy.innerHTML = orig; }, 2000);
+      }).catch(() => showToast('COPY FAILED', 'Copy the code manually: ' + state.currentRoomCode, 'error'));
     });
   }
 
@@ -1493,7 +2003,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Setup: Reset & Quick Fill
   const btnReset = document.getElementById('btn-reset-grid');
-  if (btnReset) btnReset.addEventListener('click', resetSetupGrid);
+  if (btnReset) btnReset.addEventListener('click', () => { sounds.click(); resetSetupGrid(); });
 
   const btnQuickFill = document.getElementById('btn-quick-fill');
   if (btnQuickFill) btnQuickFill.addEventListener('click', quickFillGrid);
@@ -1532,6 +2042,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnRematch = document.getElementById('btn-rematch');
   if (btnRematch) {
     btnRematch.addEventListener('click', () => {
+      if (btnRematch.disabled) return;
       sounds.init();
       sounds.click();
       if (state.socket && state.currentRoomCode) {
@@ -1542,7 +2053,13 @@ document.addEventListener('DOMContentLoaded', () => {
           sessionId: state.sessionId,
         });
         btnRematch.disabled = true;
-        btnRematch.textContent = 'Waiting…';
+        // Loading label only if the wait is noticeable (no flash).
+        setTimeout(() => {
+          if (btnRematch.disabled && currentView === 'result') {
+            btnRematch.classList.add('is-loading');
+            btnRematch.textContent = 'Waiting…';
+          }
+        }, 150);
       }
     });
   }
@@ -1565,7 +2082,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.activeRevealTab = 'me';
       tabMy.classList.add('active');
       tabOpp.classList.remove('active');
-      renderRevealGrid();
+      renderRevealGrid(true);
     });
 
     tabOpp.addEventListener('click', () => {
@@ -1573,7 +2090,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.activeRevealTab = 'opp';
       tabOpp.classList.add('active');
       tabMy.classList.remove('active');
-      renderRevealGrid();
+      renderRevealGrid(true);
     });
   }
 
