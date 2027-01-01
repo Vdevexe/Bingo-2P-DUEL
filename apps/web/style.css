@@ -1213,3 +1213,58 @@ dialog{color:var(--ink)}
   #screen-game .room-tag{font-size:14px}
   #screen-game #btn-leave-game{min-height:38px;font-size:13.5px;padding-inline:1em}
 }
+
+/* ===== ORIGINAL BOARD ONLY (user clarification) =====
+   Board cell states exactly as original game; every other screen,
+   banner, progress, themes and features keep current UI.
+   - available: yellow #FFDE59, no red dot
+   - called: pink #FF6B9D, X lines 4.5px / 12% inset, number faded 45%
+   - completed line: pink cell + green outer ring (no green fill,
+     no directional strokes)
+   - last-called / winning number: blue outline around the cell,
+     combined with the green ring on completed-line cells */
+.grid-cell{--tile:#ffde59;background:#ffde59}
+.grid-cell.empty{--tile:#fff;background:#fff}
+.grid-cell.filled{--tile:#ffde59;background:#ffde59}
+.grid-cell.crossed{--tile:#ff6b9d;background:#ff6b9d;color:rgba(18,18,18,.45);
+  cursor:default;box-shadow:2px 2px 0 var(--ink)}
+.grid-cell.line-member{--tile:#ff6b9d;background:#ff6b9d;
+  box-shadow:0 0 0 3px #fff,0 0 0 6px #6bcb77;z-index:3}
+/* original X: two 4.5px bars, 12% inset, over the faded number */
+.grid-cell.crossed::before,.grid-cell.crossed::after{content:'';position:absolute;
+  top:50%;left:12%;right:12%;height:4.5px;background:#121212;border-radius:2px;
+  pointer-events:none;z-index:2;background-image:none}
+.grid-cell.crossed::before{bottom:auto;transform:translateY(-50%) rotate(45deg)}
+.grid-cell.crossed::after{transform:translateY(-50%) rotate(-45deg)}
+.crossed .cell-num{position:relative;z-index:1;background:transparent;
+  padding:0;border-radius:0;text-shadow:none;color:rgba(18,18,18,.45)}
+/* no red dots */
+#game-grid .grid-cell[aria-disabled="false"]::after{content:none;animation:none}
+/* blue outline around last-called / winning cell (inset = no size
+   shift); on line cells it combines with the white+green outer ring */
+.grid-cell.latest,.grid-cell.winning{border-color:#2878f0;
+  box-shadow:inset 0 0 0 3px #2878f0;z-index:4}
+.grid-cell.line-member.latest,.grid-cell.line-member.winning{
+  border-color:#2878f0;
+  box-shadow:inset 0 0 0 3px #2878f0,0 0 0 3px #fff,0 0 0 6px #6bcb77}
+.winning .cell-num{background:transparent;box-shadow:none;padding:0;border-radius:0}
+@media (hover:hover){
+  #game-grid .grid-cell[aria-disabled="false"]:hover{background:#ffe680}
+  .setup-mode .empty:hover{background:#fff3c4}
+}
+/* dark theme: same original board colours */
+[data-theme="dark"] .grid-cell{--tile:#ffde59;background:#ffde59;color:#121212}
+[data-theme="dark"] .grid-cell.empty{--tile:#2e3650;background:#2e3650}
+[data-theme="dark"] .grid-cell.filled{--tile:#ffde59;background:#ffde59}
+[data-theme="dark"] .grid-cell.crossed,
+[data-theme="dark"] .grid-cell.line-member{--tile:#ff6b9d;background:#ff6b9d;color:rgba(18,18,18,.45)}
+[data-theme="dark"] .grid-cell.crossed::before,
+[data-theme="dark"] .grid-cell.crossed::after{background:#121212;background-image:none}
+[data-theme="dark"] .crossed .cell-num{color:rgba(18,18,18,.45);background:transparent}
+[data-theme="dark"] .grid-cell.latest,
+[data-theme="dark"] .grid-cell.winning{border-color:#2878f0;
+  box-shadow:inset 0 0 0 3px #2878f0}
+[data-theme="dark"] .grid-cell.line-member.latest,
+[data-theme="dark"] .grid-cell.line-member.winning{border-color:#2878f0;
+  box-shadow:inset 0 0 0 3px #2878f0,0 0 0 3px #fff,0 0 0 6px #6bcb77}
+[data-theme="dark"] .winning .cell-num{box-shadow:none;background:transparent}
