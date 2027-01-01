@@ -496,8 +496,12 @@ function switchView(viewName) {
   }
   if (viewName === 'result' || viewName === 'game') clearToasts();
   if (viewName !== 'result' && confetti) confetti.stop();
+  if (viewName !== 'home') {
+    document.querySelectorAll('#screen-home dialog[open]').forEach((d) => d.close());
+  }
   if (viewName === 'home') {
-    document.getElementById('join-error').style.display = 'none';
+    const je = document.getElementById('join-error');
+    if (je) je.style.display = 'none';
     clearLocalBoard();
     resetPolishState();
   } else if (screens.home.classList.contains('active')) {
@@ -1753,14 +1757,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }, true);
   document.getElementById('rules').onclick = () => {
     sounds.click();
-    const dlg = document.getElementById('help');
-    dlg.showModal();
-    if (!prefersReducedMotion()) {
-      dlg.animate([{ opacity: 0, transform: 'translateY(10px) scale(.98)' },
-        { opacity: 1, transform: 'translateY(0) scale(1)' }],
-        { duration: 210, easing: 'cubic-bezier(.22,1,.36,1)' });
-    }
+    openMenuDialog(document.getElementById('help'));
   };
+  document.getElementById('help-close')?.addEventListener('click', () => {
+    sounds.click();
+    closeMenuDialog(document.getElementById('help'));
+  });
   const fitViewport = () => {
     const height = window.visualViewport.height;
     document.documentElement.style.setProperty('--height', height + 'px');
@@ -1772,30 +1774,169 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   confetti = new Confetti('confetti-canvas');
 
-  // Load saved player nickname
+  // ---- Main-menu dialogs (nickname / join sheet / settings / help) ----
+  let pendingMenuAction = null; // 'create' | 'join' after nickname save
+  const openMenuDialog = (dlg) => {
+    if (!dlg || dlg.open) return;
+    dlg.classList.remove('dialog-closing');
+    dlg.showModal();
+    if (!prefersReducedMotion()) {
+      const sheet = dlg.classList.contains('menu-sheet');
+      dlg.animate(sheet
+        ? [{ opacity: 0, transform: 'translateY(28px)' },
+           { opacity: 1, transform: 'translateY(0)' }]
+        : [{ opacity: 0, transform: 'translateY(10px) scale(.98)' },
+           { opacity: 1, transform: 'translateY(0) scale(1)' }],
+        { duration: sheet ? 230 : 200, easing: 'cubic-bezier(.22,1,.36,1)' });
+    }
+  };
+  const closeMenuDialog = (dlg) => {
+    if (!dlg || !dlg.open) return;
+    if (prefersReducedMotion()) { dlg.close(); return; }
+    dlg.classList.add('dialog-closing');
+    setTimeout(() => { dlg.classList.remove('dialog-closing'); if (dlg.open) dlg.close(); }, 140);
+  };
+  // Backdrop click closes (native Esc already does).
+  document.querySelectorAll('#screen-home dialog').forEach((dlg) => {
+    dlg.addEventListener('click', (e) => {
+      if (e.target !== dlg) return;
+      const r = dlg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right ||
+          e.clientY < r.top || e.clientY > r.bottom) closeMenuDialog(dlg);
+    });
+  });
+
   const nameInput = document.getElementById('player-name-input');
+  const profileName = document.getElementById('profile-name');
+  const syncProfile = () => {
+    if (profileName) profileName.textContent = state.playerName || 'Player';
+  };
+  const syncNameCount = () => {
+    const nc = document.getElementById('name-count');
+    if (nc && nameInput) nc.textContent = Array.from(nameInput.value).length + '/5';
+  };
   if (nameInput) {
     nameInput.value = state.playerName;
-    const nameCount=document.getElementById('name-count'); if(nameCount) nameCount.textContent=Array.from(nameInput.value).length+'/5';
-    nameInput.addEventListener('input', (e) => {
-      if (e.isComposing) return;
+    syncNameCount();
+    nameInput.addEventListener('input', () => {
       const shortName = Array.from(nameInput.value).slice(0, 5).join('');
       if (shortName !== nameInput.value) nameInput.value = shortName;
-      state.playerName = shortName.trim();
-      const nc=document.getElementById('name-count'); if(nc) nc.textContent=Array.from(shortName).length+'/5';
-      document.getElementById('join-error').style.display = 'none';
-      localStorage.setItem(STORAGE_KEY_NAME, state.playerName);
+      syncNameCount();
+      const ne = document.getElementById('nickname-error');
+      if (ne) ne.style.display = 'none';
+    });
+  }
+  syncProfile();
+
+  const nicknameDialog = document.getElementById('nickname-dialog');
+  const openNickname = (action) => {
+    pendingMenuAction = action || null;
+    if (nameInput) nameInput.value = state.playerName;
+    syncNameCount();
+    const ne = document.getElementById('nickname-error');
+    if (ne) ne.style.display = 'none';
+    openMenuDialog(nicknameDialog);
+    // Focus after entrance so the keyboard does not fight the animation;
+    // on first load this still lands in the field for quick entry.
+    setTimeout(() => nameInput?.focus({ preventScroll: true }), prefersReducedMotion() ? 0 : 220);
+  };
+  document.getElementById('profile-badge')?.addEventListener('click', () => {
+    sounds.click();
+    openNickname(null);
+  });
+  document.getElementById('nickname-cancel')?.addEventListener('click', () => {
+    sounds.click();
+    pendingMenuAction = null;
+    closeMenuDialog(nicknameDialog);
+  });
+  document.getElementById('nickname-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = (nameInput?.value || '').trim();
+    if (!v || Array.from(v).length > 5) {
+      const ne = document.getElementById('nickname-error');
+      if (ne) { ne.textContent = 'Enter a name of 1–5 characters.'; ne.style.display = 'block'; }
+      haptic('invalid');
+      nameInput?.focus();
+      return;
+    }
+    state.playerName = v;
+    localStorage.setItem(STORAGE_KEY_NAME, v);
+    syncProfile();
+    sounds.click();
+    const action = pendingMenuAction;
+    pendingMenuAction = null;
+    closeMenuDialog(nicknameDialog);
+    if (action === 'create') doCreateRoom();
+    else if (action === 'join') openJoinSheet();
+  });
+
+  const joinDialog = document.getElementById('join-dialog');
+  const joinInput = document.getElementById('join-code-input');
+  const openJoinSheet = () => {
+    const je = document.getElementById('join-error');
+    if (je) je.style.display = 'none';
+    openMenuDialog(joinDialog);
+    setTimeout(() => joinInput?.focus({ preventScroll: true }), prefersReducedMotion() ? 0 : 240);
+  };
+  document.getElementById('btn-open-join')?.addEventListener('click', () => {
+    sounds.init(); sounds.click();
+    if (!state.playerName) { openNickname('join'); return; }
+    openJoinSheet();
+  });
+  document.getElementById('join-cancel')?.addEventListener('click', () => {
+    sounds.click();
+    closeMenuDialog(joinDialog);
+  });
+  if (joinInput) {
+    joinInput.addEventListener('input', () => {
+      const clean = joinInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+      if (clean !== joinInput.value) joinInput.value = clean;
+      const je = document.getElementById('join-error');
+      if (je) je.style.display = 'none';
+    });
+  }
+  const pasteBtn = document.getElementById('btn-paste-code');
+  if (pasteBtn) {
+    if (!navigator.clipboard?.readText) pasteBtn.hidden = true;
+    pasteBtn.addEventListener('click', async () => {
+      sounds.click();
+      try {
+        const text = await navigator.clipboard.readText();
+        const match = String(text || '').toUpperCase().match(/[A-Z0-9]{5}/);
+        if (!match) throw new Error('no code');
+        joinInput.value = match[0];
+        joinInput.dispatchEvent(new Event('input'));
+        joinInput.focus();
+      } catch (err) {
+        const je = document.getElementById('join-error');
+        if (je) { je.textContent = 'Paste not available — type the code.'; je.style.display = 'block'; }
+        joinInput?.focus();
+      }
     });
   }
 
-  // Check URL query param ?room=CODE
+  document.getElementById('menu-settings-btn')?.addEventListener('click', () => {
+    sounds.click();
+    syncSettingsUI();
+    openMenuDialog(document.getElementById('menu-settings-dialog'));
+  });
+  document.getElementById('menu-settings-close')?.addEventListener('click', () => {
+    sounds.click();
+    closeMenuDialog(document.getElementById('menu-settings-dialog'));
+  });
+
+  // Invite link ?room=CODE: prefill + open join sheet (nickname first
+  // if none saved). Session restore takes priority: if a saved session
+  // may reconnect into a room, do not pop dialogs over it.
   const urlParams = new URLSearchParams(window.location.search);
   const roomParam = urlParams.get('room');
-  if (roomParam) {
-    const joinInput = document.getElementById('join-code-input');
-    if (joinInput) {
-      joinInput.value = roomParam.toUpperCase().substring(0, 5);
-    }
+  const mayRestore = Boolean(state.sessionId && localStorage.getItem(STORAGE_KEY_ROOM));
+  if (roomParam && joinInput) {
+    joinInput.value = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  }
+  if (!mayRestore) {
+    if (!state.playerName) openNickname(roomParam ? 'join' : null);
+    else if (roomParam) openJoinSheet();
   }
 
   // Theme toggle (persisted; default from system, applied pre-paint in index.html)
@@ -1806,6 +1947,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (persist) { try { localStorage.setItem('bingo_theme', theme); } catch (e) {} }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#141824' : '#FFF8E7');
+    const lt = document.getElementById('menu-theme-light');
+    const dt = document.getElementById('menu-theme-dark');
+    if (lt) lt.setAttribute('aria-pressed', String(theme !== 'dark'));
+    if (dt) dt.setAttribute('aria-pressed', String(theme === 'dark'));
     if (themeBtn) {
       const dark = theme === 'dark';
       themeBtn.setAttribute('aria-pressed', String(dark));
@@ -1817,6 +1962,12 @@ document.addEventListener('DOMContentLoaded', () => {
   if (themeBtn) themeBtn.addEventListener('click', () => {
     applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
     sounds.click();
+  });
+  document.getElementById('menu-theme-light')?.addEventListener('click', () => {
+    applyTheme('light', true); sounds.click();
+  });
+  document.getElementById('menu-theme-dark')?.addEventListener('click', () => {
+    applyTheme('dark', true); sounds.click();
   });
   try {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
@@ -1837,15 +1988,12 @@ document.addEventListener('DOMContentLoaded', () => {
       soundBtn.title = state.soundEnabled ? 'Sound on — settings' : 'Sound off — settings';
       soundBtn.setAttribute('aria-label', soundBtn.title);
     }
-    const setSwitch = (id, on) => {
-      const el = document.getElementById(id);
-      if (el) el.setAttribute('aria-checked', String(Boolean(on)));
-    };
-    setSwitch('set-sound', state.soundEnabled);
-    setSwitch('set-haptic', state.hapticEnabled);
-    setSwitch('set-motion', prefersReducedMotion());
-    const hapticRow = document.getElementById('set-haptic');
-    if (hapticRow && !hapticsSupported()) hapticRow.hidden = true;
+    const values = { sound: state.soundEnabled, haptic: state.hapticEnabled,
+      motion: prefersReducedMotion() };
+    document.querySelectorAll('[data-setting]').forEach((el) => {
+      el.setAttribute('aria-checked', String(Boolean(values[el.dataset.setting])));
+      if (el.dataset.setting === 'haptic' && !hapticsSupported()) el.hidden = true;
+    });
   };
   syncSettingsUI();
   if (soundBtn && settingsPop) {
@@ -1873,76 +2021,73 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !settingsPop.hidden) closeSettings();
     });
-    document.getElementById('set-sound')?.addEventListener('click', () => {
-      state.soundEnabled = !state.soundEnabled;
-      localStorage.setItem(STORAGE_KEY_SOUND, state.soundEnabled ? 'true' : 'false');
-      syncSettingsUI();
-      sounds.click(); // audible confirmation when turning sound on
-    });
-    document.getElementById('set-haptic')?.addEventListener('click', () => {
-      state.hapticEnabled = !state.hapticEnabled;
-      localStorage.setItem(STORAGE_KEY_HAPTIC, state.hapticEnabled ? 'true' : 'false');
-      syncSettingsUI();
-      if (state.hapticEnabled) haptic('turn'); // feel the confirmation
-      sounds.click();
-    });
-    document.getElementById('set-motion')?.addEventListener('click', () => {
-      state.reducedMotionPref = !prefersReducedMotion();
-      localStorage.setItem(STORAGE_KEY_REDUCED_MOTION, String(state.reducedMotionPref));
-      applyReducedMotionClass();
-      syncSettingsUI();
-      sounds.click();
-    });
   }
+  document.querySelectorAll('[data-setting]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const key = row.dataset.setting;
+      if (key === 'sound') {
+        state.soundEnabled = !state.soundEnabled;
+        localStorage.setItem(STORAGE_KEY_SOUND, state.soundEnabled ? 'true' : 'false');
+        syncSettingsUI();
+        sounds.click(); // audible confirmation when turning sound on
+      } else if (key === 'haptic') {
+        state.hapticEnabled = !state.hapticEnabled;
+        localStorage.setItem(STORAGE_KEY_HAPTIC, state.hapticEnabled ? 'true' : 'false');
+        syncSettingsUI();
+        if (state.hapticEnabled) haptic('turn');
+        sounds.click();
+      } else if (key === 'motion') {
+        state.reducedMotionPref = !prefersReducedMotion();
+        localStorage.setItem(STORAGE_KEY_REDUCED_MOTION, String(state.reducedMotionPref));
+        applyReducedMotionClass();
+        syncSettingsUI();
+        sounds.click();
+      }
+    });
+  });
 
-  // Home: Create Room Button
-  const validNickname = () => {
-    const v = (document.getElementById('player-name-input')?.value || '').trim();
-    if (!v || Array.from(v).length > 5) {
-      const je = document.getElementById('join-error');
-      if (je) { je.textContent = 'Enter a name of 1–5 characters.'; je.style.display = 'block'; }
-      showToast('NICKNAME', 'Enter a name of 1–5 characters.', 'warning');
-      document.getElementById('player-name-input')?.focus();
-      return false;
+  // Home: Create / Join (menu). Nickname comes from the profile dialog.
+  const validNickname = () => Boolean(state.playerName) &&
+    Array.from(state.playerName).length <= 5;
+
+  const doCreateRoom = () => {
+    if (pendingAction) return;
+    sounds.init();
+    if (!validNickname()) { openNickname('create'); return; }
+    if (!state.socket || !state.socket.connected) {
+      showToast('CONNECTING', 'Connecting to server, please wait...', 'warning');
+      return;
     }
-    state.playerName = v;
-    return true;
+    setPending('create');
+    resetSetupGrid();
+    state.socket.emit('create_room', {
+      playerName: state.playerName,
+      sessionId: state.sessionId,
+    });
   };
-
   const btnCreate = document.getElementById('btn-create-room');
   if (btnCreate) {
     btnCreate.addEventListener('click', () => {
-      if (pendingAction) return;
-      sounds.init();
       sounds.click();
-      if (!validNickname()) return;
-      if (!state.socket || !state.socket.connected) {
-        showToast('CONNECTING', 'Connecting to server, please wait...', 'warning');
-        return;
-      }
-      setPending('create');
-      resetSetupGrid();
-      state.socket.emit('create_room', {
-        playerName: state.playerName,
-        sessionId: state.sessionId,
-      });
+      doCreateRoom();
     });
   }
 
-  // Home: Join Room Button
   const btnJoin = document.getElementById('btn-join-room');
-  const joinInput = document.getElementById('join-code-input');
   if (btnJoin && joinInput) {
     const handleJoin = () => {
       if (pendingAction) return;
       sounds.init();
       sounds.click();
       const je = document.getElementById('join-error');
-      if (je) { je.textContent=''; je.style.display='none'; }
-      if (!validNickname()) return;
+      if (je) { je.textContent = ''; je.style.display = 'none'; }
+      if (!validNickname()) { closeMenuDialog(joinDialog); openNickname('join'); return; }
       const code = joinInput.value.trim().toUpperCase();
       if (!code || code.length < 5) {
+        if (je) { je.textContent = 'Enter a valid 5-character room code.'; je.style.display = 'block'; }
         showToast('INVALID CODE', 'Please enter a valid 5-character room code.', 'error');
+        haptic('invalid');
+        joinInput.focus();
         return;
       }
       if (!state.socket || !state.socket.connected) {
@@ -1957,10 +2102,9 @@ document.addEventListener('DOMContentLoaded', () => {
         sessionId: state.sessionId,
       });
     };
-
-    btnJoin.addEventListener('click', handleJoin);
-    joinInput.addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') handleJoin();
+    document.getElementById('join-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleJoin();
     });
   }
 
