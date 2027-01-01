@@ -266,12 +266,11 @@ class Confetti {
         y: this.canvas.height / 2 + (Math.random() - 0.5) * 50,
         vx: (Math.random() - 0.5) * 14,
         vy: -Math.random() * 14 - 6,
-        size: Math.random() * 6 + 5,
+        size: Math.random() * 12 + 8,
         color: this.colors[Math.floor(Math.random() * this.colors.length)],
         rotation: Math.random() * 360,
         rotSpeed: (Math.random() - 0.5) * 10,
-        gravity: 0.6,
-        life: 100 + Math.random() * 30,
+        gravity: 0.45,
       });
     }
 
@@ -297,12 +296,10 @@ class Confetti {
       p.y += p.vy;
       p.vy += p.gravity;
       p.rotation += p.rotSpeed;
-      p.life--;
 
       this.ctx.save();
       this.ctx.translate(p.x, p.y);
       this.ctx.rotate((p.rotation * Math.PI) / 180);
-      this.ctx.globalAlpha = Math.max(0, Math.min(0.85, p.life / 40));
       this.ctx.fillStyle = p.color;
       this.ctx.strokeStyle = '#121212';
       this.ctx.lineWidth = 2;
@@ -310,7 +307,7 @@ class Confetti {
       this.ctx.strokeRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
       this.ctx.restore();
 
-      if (p.y > this.canvas.height + 50 || p.life <= 0) {
+      if (p.y > this.canvas.height + 50) {
         this.particles.splice(i, 1);
       }
     }
@@ -894,9 +891,17 @@ function renderResultScreen(firstRender) {
   const isWinner = state.roomState.winnerId === state.roomState.me?.id;
 
   if (isWinner) {
-    if (firstRender) {
-      sounds.victory();
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) confetti.fire(60);
+    if (firstRender) sounds.victory();
+    // Original celebration: 120 neobrutalist rectangles. Keyed once per
+    // finished game so a missed firstRender can never swallow it, and
+    // repeat room_state updates (rematch requests) never refire it.
+    const celebrationKey = [state.currentRoomCode, state.roomState.winnerId,
+      state.roomState.calledNumbers?.length,
+      ...Object.values(state.roomState.matchScore || {})].join('|');
+    if (state.celebratedKey !== celebrationKey) {
+      state.celebratedKey = celebrationKey;
+      if (!confetti) confetti = new Confetti('confetti-canvas');
+      confetti.fire(120); // fire() itself respects reduced-motion
     }
     heroCard.className = 'card result-card bg-green tilt-left';
     emoji.innerHTML = '<svg viewBox="0 0 96 76" aria-hidden="true"><g stroke="#16130f" stroke-width="4" stroke-linecap="round"><path d="M6 16l10 5M4 34h11M10 52l9-6M90 16l-10 5M92 34H81M86 52l-9-6"/></g><path d="M30 6h36v20a18 18 0 0 1-36 0z" fill="#ffc61a" stroke="#16130f" stroke-width="4" stroke-linejoin="round"/><path d="M30 11H17a13 13 0 0 0 16 15M66 11h13a13 13 0 0 1-16 15" fill="none" stroke="#16130f" stroke-width="5" stroke-linecap="round"/><path d="M48 44v7M35 70h26M39 51h18l3 19H36z" fill="#ffc61a" stroke="#16130f" stroke-width="4" stroke-linejoin="round"/><path d="M48 14l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z" fill="#fff"/></svg>'; emoji.classList.remove('result-ball');
@@ -1141,6 +1146,7 @@ function syncRoomState(roomData) {
   const prevOppReady = Boolean(state.roomState?.opponent?.ready);
   const prevStatus = state.roomState?.status;
   if (roomData.status === 'playing') clearPending();
+  if (roomData.status !== 'gameover') state.celebratedKey = null;
   if (roomData.status === 'gameover' && prevStatus !== 'gameover') {
     state.activeRevealTab = 'me';
     document.getElementById('tab-my-board').classList.add('active');

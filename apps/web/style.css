@@ -1268,3 +1268,68 @@ dialog{color:var(--ink)}
 [data-theme="dark"] .grid-cell.line-member.winning{border-color:#2878f0;
   box-shadow:inset 0 0 0 3px #2878f0,0 0 0 3px #fff,0 0 0 6px #6bcb77}
 [data-theme="dark"] .winning .cell-num{box-shadow:none;background:transparent}
+
+/* ===== result/board fixes: inset ring, big result board, row actions ===== */
+/* 1. Completed-line ring INSIDE the cell: adjacent line cells can
+   never overlap each other (old outer ring spread 6px into the gap). */
+.grid-cell.line-member{box-shadow:inset 0 0 0 3px #fff,inset 0 0 0 7px #6bcb77;z-index:auto}
+.grid-cell.line-member.latest,.grid-cell.line-member.winning{border-color:#2878f0;
+  box-shadow:inset 0 0 0 3px #2878f0,inset 0 0 0 6px #fff,inset 0 0 0 10px #6bcb77}
+[data-theme="dark"] .grid-cell.line-member{box-shadow:inset 0 0 0 3px #fff,inset 0 0 0 7px #6bcb77}
+[data-theme="dark"] .grid-cell.line-member.latest,
+[data-theme="dark"] .grid-cell.line-member.winning{border-color:#2878f0;
+  box-shadow:inset 0 0 0 3px #2878f0,inset 0 0 0 6px #fff,inset 0 0 0 10px #6bcb77}
+/* 2. Celebration canvas above the whole result screen (below modal). */
+.confetti-canvas{z-index:40}
+/* 4. REMATCH + HOME side by side in one row, equal halves, all sizes
+   (including the disabled WAITING state). */
+.rematch-buttons-row{flex-direction:row;gap:10px}
+.rematch-buttons-row button{flex:1 1 0;min-width:0;width:auto;white-space:nowrap}
+/* 3. Result board fills its card like the playing board (the old
+   26.5dvh cap made it tiny); grid stays square via min(cqw,cqh). */
+.reveal-card{flex:1;min-height:0}
+.reveal-card .board-space{flex:1;min-height:0;width:100%;aspect-ratio:auto;margin:0}
+@media (max-width:739px){
+  /* compact hero/score so the final board is playing-board size */
+  #screen-result{gap:7px}
+  .result-card{padding:8px 13px 10px}
+  .result-icon{min-height:56px}.result-icon svg{height:60px}
+  .result-ball{width:56px;height:56px;font-size:23px}
+  .result-headline{font-size:26px}
+  .result-subtext{font-size:13px}
+  .result-score-summary{margin-top:6px;gap:9px}
+  .score-pill{padding:4px 8px 6px}
+  .score-pill span{font-size:13.5px}
+  .score-pill strong{font-size:19px;margin-top:2px}
+  .match-score-bar{font-size:15px;padding:.42em .5em}
+  .rematch-buttons-row{gap:9px}
+  .rematch-buttons-row button{min-height:50px;font-size:20px}
+  .reveal-card{padding:8px;gap:7px}
+  .tab-btn{min-height:40px;font-size:14px}
+}
+@media (max-width:739px) and (max-height:700px) and (orientation:portrait){
+  /* 320x568 / 360x640: reclaim wrapper space, compact hero further
+     so result board matches playing board and nothing scrolls/clips */
+  body:has(#screen-result.active) .app-wrapper{gap:6px;padding:7px 10px 12px}
+  body:has(#screen-result.active) .logo-badge{font-size:18px}
+  body:has(#screen-result.active) .icon-btn{width:36px;height:36px;min-height:36px;padding:7px}
+  #screen-result{gap:6px}
+  .result-card{padding:6px 11px 8px}
+  .result-icon{min-height:24px}.result-icon svg{height:26px}
+  .result-ball{width:26px;height:26px;font-size:12px}
+  .result-headline{font-size:20px}
+  .result-subtext{font-size:12px;margin-top:1px}
+  .result-score-summary{margin-top:5px;gap:8px}
+  .score-pill{padding:3px 7px 5px;border-radius:11px}
+  .score-pill span{font-size:12px}
+  .score-pill strong{font-size:16px;margin-top:2px}
+  .match-score-bar{font-size:13.5px;padding:.38em .45em}
+  .rematch-buttons-row{gap:8px}
+  .rematch-buttons-row button{min-height:42px;font-size:17px}
+  .reveal-card{padding:7px;gap:6px}
+  .tab-btn{min-height:30px;font-size:12px}
+}
+@media (min-width:900px) and (min-height:600px){
+  .rematch-buttons-row{gap:12px}
+  .rematch-buttons-row button{min-height:66px;font-size:26px}
+}
