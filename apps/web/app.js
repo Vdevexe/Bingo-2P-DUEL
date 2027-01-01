@@ -930,7 +930,8 @@ function updateSetupStatusUI() {
 // 1) animated two-stroke hand-drawn X on confirmed calls, both players;
 // 2) smooth directional line sweep across newly completed lines.
 // Colours/markings otherwise exactly as main: yellow available, pink
-// called, pink + inset green ring completed, blue last-called, no dots.
+// called pink with X over the number, completed pink + directional
+// line over the numbers (no green ring), blue last-called, no dots.
 // Stable cells exist only so in-progress stroke animations survive
 // room_state updates without being rebuilt.
 const CELL_X_SVG =
@@ -958,7 +959,7 @@ function buildStableCells(container) {
   return cells;
 }
 
-// Completed-line membership for the green ring (unchanged from main).
+// Completed-line membership (directional sweep line distinction).
 function isLineMember(lines, row, col) {
   return lines.includes(`row-${row}`) || lines.includes(`col-${col}`) ||
     (row === col && lines.includes('diag-main')) ||
@@ -1253,11 +1254,11 @@ function renderResultScreen(firstRender, anim = {}) {
     }
   }
 
-  renderRevealGrid(false, anim.newlyLines || new Set());
+  renderRevealGrid();
 }
 
 let revealCells = [];
-function renderRevealGrid(animateTab = false, animateLines = new Set()) {
+function renderRevealGrid() {
   const container = document.getElementById('reveal-grid-container');
   if (!container || !state.roomState) return;
   const player = state.activeRevealTab === 'me' ? state.roomState.me : state.roomState.opponent;
@@ -1283,14 +1284,13 @@ function renderRevealGrid(animateTab = false, animateLines = new Set()) {
       });
     }
   }
-  // Final directional lines; only a just-completed winning line sweeps.
-  syncLineOverlay(overlay, playerLines,
-    state.activeRevealTab === 'me' ? animateLines : new Set());
-  if (animateTab && !prefersReducedMotion()) {
-    container.animate([{ opacity: .35, transform: 'translateY(6px) scale(.995)' },
-      { opacity: 1, transform: 'translateY(0) scale(1)' }],
-      { duration: 200, easing: 'cubic-bezier(.22,1,.36,1)' });
-  }
+  // Final directional lines shown instantly in final state: no sweep or
+  // cross replay on result entry or tab switch. (The old tab fade also
+  // transformed the grid container, which trapped the number chips in a
+  // stacking context and flipped sweep/number paint order mid-fade —
+  // numbers flashed "cut" then snapped back. No animation here now:
+  // switching boards is an instant, stable swap.)
+  syncLineOverlay(overlay, playerLines);
 }
 
 // ==========================================================================
@@ -2082,7 +2082,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.activeRevealTab = 'me';
       tabMy.classList.add('active');
       tabOpp.classList.remove('active');
-      renderRevealGrid(true);
+      renderRevealGrid();
     });
 
     tabOpp.addEventListener('click', () => {
@@ -2090,7 +2090,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.activeRevealTab = 'opp';
       tabOpp.classList.add('active');
       tabMy.classList.remove('active');
-      renderRevealGrid(true);
+      renderRevealGrid();
     });
   }
 
