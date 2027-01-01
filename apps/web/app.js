@@ -265,11 +265,12 @@ class Confetti {
         y: this.canvas.height / 2 + (Math.random() - 0.5) * 50,
         vx: (Math.random() - 0.5) * 14,
         vy: -Math.random() * 14 - 6,
-        size: Math.random() * 12 + 8,
+        size: Math.random() * 6 + 5,
         color: this.colors[Math.floor(Math.random() * this.colors.length)],
         rotation: Math.random() * 360,
         rotSpeed: (Math.random() - 0.5) * 10,
-        gravity: 0.45,
+        gravity: 0.6,
+        life: 100 + Math.random() * 30,
       });
     }
 
@@ -295,10 +296,12 @@ class Confetti {
       p.y += p.vy;
       p.vy += p.gravity;
       p.rotation += p.rotSpeed;
+      p.life--;
 
       this.ctx.save();
       this.ctx.translate(p.x, p.y);
       this.ctx.rotate((p.rotation * Math.PI) / 180);
+      this.ctx.globalAlpha = Math.max(0, Math.min(0.85, p.life / 40));
       this.ctx.fillStyle = p.color;
       this.ctx.strokeStyle = '#121212';
       this.ctx.lineWidth = 2;
@@ -306,7 +309,7 @@ class Confetti {
       this.ctx.strokeRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
       this.ctx.restore();
 
-      if (p.y > this.canvas.height + 50) {
+      if (p.y > this.canvas.height + 50 || p.life <= 0) {
         this.particles.splice(i, 1);
       }
     }
@@ -734,8 +737,9 @@ function updateSetupStatusUI() {
   const filledCount = countPlacedCells();
 
   if (nextNumBadge) {
-    document.getElementById('next-label').hidden = false;
-    nextNumBadge.textContent = state.setupNextNum <= 25 ? state.setupNextNum : 1;
+    const gridFull = state.isReady || state.setupNextNum > 25;
+    document.getElementById('next-label').hidden = gridFull;
+    nextNumBadge.textContent = gridFull ? '✓ DONE' : state.setupNextNum;
     nextNumBadge.closest('.next-num-pill')?.classList.toggle('ready', state.isReady);
   }
 
@@ -885,7 +889,7 @@ function renderResultScreen(firstRender) {
   if (isWinner) {
     if (firstRender) {
       sounds.victory();
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) confetti.fire(120);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) confetti.fire(60);
     }
     heroCard.className = 'card result-card bg-green tilt-left';
     emoji.innerHTML = '<svg viewBox="0 0 96 76" aria-hidden="true"><g stroke="#16130f" stroke-width="4" stroke-linecap="round"><path d="M6 16l10 5M4 34h11M10 52l9-6M90 16l-10 5M92 34H81M86 52l-9-6"/></g><path d="M30 6h36v20a18 18 0 0 1-36 0z" fill="#ffc61a" stroke="#16130f" stroke-width="4" stroke-linejoin="round"/><path d="M30 11H17a13 13 0 0 0 16 15M66 11h13a13 13 0 0 1-16 15" fill="none" stroke="#16130f" stroke-width="5" stroke-linecap="round"/><path d="M48 44v7M35 70h26M39 51h18l3 19H36z" fill="#ffc61a" stroke="#16130f" stroke-width="4" stroke-linejoin="round"/><path d="M48 14l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z" fill="#fff"/></svg>'; emoji.classList.remove('result-ball');
@@ -922,8 +926,7 @@ function renderResultScreen(firstRender) {
   } else if (myAccepted && !oppAccepted) {
     heroCard.className = 'card result-card bg-blue tilt-left';
     emoji.innerHTML = '<svg viewBox="0 0 80 64" aria-hidden="true"><rect x="8" y="8" width="42" height="42" rx="7" fill="#fff" stroke="#16130f" stroke-width="3"/><g fill="#4da3ff"><rect x="15" y="15" width="8" height="8" rx="2"/><rect x="26" y="15" width="8" height="8" rx="2"/><rect x="37" y="15" width="8" height="8" rx="2"/><rect x="15" y="26" width="8" height="8" rx="2"/><rect x="26" y="26" width="8" height="8" rx="2"/><rect x="37" y="26" width="8" height="8" rx="2"/><rect x="15" y="37" width="8" height="8" rx="2"/><rect x="26" y="37" width="8" height="8" rx="2"/></g><circle cx="56" cy="38" r="9" fill="#2f7fe0" stroke="#16130f" stroke-width="3"/><path d="M40 60c2-8 8-12 16-12s14 4 16 12z" fill="#2f7fe0" stroke="#16130f" stroke-width="3"/></svg>'; emoji.classList.remove('result-ball');
-    title.textContent = opponent.name + "'s board";
-    reason.textContent = 'Waiting for rematch… ' + reason.textContent;
+    title.textContent = 'WAITING FOR REMATCH';
     rematchBtn.disabled = true;
     rematchBtn.textContent = '◌ WAITING…';
     rematchText.textContent = 'Waiting for your opponent';
@@ -1104,7 +1107,7 @@ function initSocket() {
     if (tickerName) tickerName.dataset.num = String(calledNumber);
     if (tickerName) {
       const isMe = callerId === state.roomState?.me?.id;
-      tickerName.textContent = isMe ? 'Called by YOU' : `Called by ${callerName}`;
+      tickerName.textContent = isMe ? 'by YOU' : `by ${callerName}`;
     }
 
     // If opponent called number, vibrate device and trigger screen shake!
@@ -1319,6 +1322,34 @@ document.addEventListener('DOMContentLoaded', () => {
       joinInput.value = roomParam.toUpperCase().substring(0, 5);
     }
   }
+
+  // Theme toggle (persisted; default from system, applied pre-paint in index.html)
+  const themeBtn = document.getElementById('theme-toggle-btn');
+  const applyTheme = (theme, persist) => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    if (persist) { try { localStorage.setItem('bingo_theme', theme); } catch (e) {} }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#141824' : '#FFF8E7');
+    if (themeBtn) {
+      const dark = theme === 'dark';
+      themeBtn.setAttribute('aria-pressed', String(dark));
+      themeBtn.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+      themeBtn.title = dark ? 'Switch to light theme' : 'Switch to dark theme';
+    }
+  };
+  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', false);
+  if (themeBtn) themeBtn.addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
+    sounds.click();
+  });
+  try {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+      let saved = null;
+      try { saved = localStorage.getItem('bingo_theme'); } catch (err) {}
+      if (saved !== 'dark' && saved !== 'light') applyTheme(e.matches ? 'dark' : 'light', false);
+    });
+  } catch (e) {}
 
   // Toggle Sound Button
   const soundBtn = document.getElementById('sound-toggle-btn');

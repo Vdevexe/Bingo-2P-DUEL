@@ -943,3 +943,195 @@ body{background:radial-gradient(#eadfc2 .9px,transparent 1.2px) 0 0/18px 18px,va
   .exit-confirm-card p{margin:8px auto 16px;font-size:16px}
   .exit-confirm-actions button{min-height:50px}
 }
+
+/* ===== dark / light theme ===== */
+.header-actions{display:flex;gap:10px;flex:none}
+#theme-toggle-btn .icon-sun{display:none}
+[data-theme="dark"] #theme-toggle-btn .icon-sun{display:block}
+[data-theme="dark"] #theme-toggle-btn .icon-moon{display:none}
+@media (max-width:380px){.header-actions{gap:7px}}
+@media (orientation:landscape) and (max-height:530px){.header-actions{gap:7px}}
+
+[data-theme="dark"]{
+  --ink:#0b0e16;--paper:#262d40;--cream:#141824;
+  --yellow:#ffd93d;--pink:#ff8fab;--pink-soft:#ff9fb6;
+  --mint:#8fe3b0;--green:#6fd598;--ready:#6fe08f;
+  --blue:#2f7df6;--join-blue:#2e5f9e;--hero-blue:#3d6ea8;
+  --border:3px solid #05070c;--shadow:4px 4px 0 #000;
+  --text:#fff6e3;--muted:#c9c2ae;--surface-2:#1c2233;--input:#171c2a;
+  color:var(--text);
+}
+[data-theme="dark"] body{background:radial-gradient(#2b3249 .9px,transparent 1.2px) 0 0/18px 18px,var(--cream)}
+[data-theme="dark"] .card,[data-theme="dark"] dialog{background:var(--paper);color:var(--text)}
+[data-theme="dark"] button{color:#16130f}
+[data-theme="dark"] .btn-white,[data-theme="dark"] #rules,[data-theme="dark"] #btn-result-home,
+[data-theme="dark"] #btn-leave-game,[data-theme="dark"] .tab-btn,[data-theme="dark"] .icon-btn{
+  background:var(--paper);color:var(--text)}
+[data-theme="dark"] .tab-btn.active{background:var(--yellow);color:#16130f}
+[data-theme="dark"] button:disabled{background:#3a4157;color:#b9b29c}
+[data-theme="dark"] #btn-rematch:disabled{background:#3a4157;color:#b9b29c}
+[data-theme="dark"] .logo-badge{color:#16130f}
+[data-theme="dark"] .logo-sub{background:#16130f;color:var(--yellow)}
+[data-theme="dark"] .icon-btn svg *{stroke:var(--text)}
+[data-theme="dark"] #sound-toggle-btn svg path:first-child{fill:var(--text)}
+[data-theme="dark"] #theme-toggle-btn .icon-moon path{fill:var(--text)}
+[data-theme="dark"] svg.ic *{stroke:currentColor}
+[data-theme="dark"] .field small{color:var(--muted)}
+[data-theme="dark"] #name-count{color:var(--text)}
+[data-theme="dark"] .field input,[data-theme="dark"] #join-code-input{
+  background-color:var(--input);color:var(--text)}
+[data-theme="dark"] .field input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff6e3' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='3.6'/%3E%3Cpath d='M5 20c1.2-3.6 3.8-5.4 7-5.4s5.8 1.8 7 5.4'/%3E%3C/svg%3E")}
+[data-theme="dark"] #join-code-input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff6e3' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z'/%3E%3Ccircle cx='8' cy='8' r='1.8' fill='%23fff6e3'/%3E%3C/svg%3E")}
+[data-theme="dark"] #join-code-input::placeholder{color:#9d9684}
+[data-theme="dark"] .join{color:var(--text)}
+[data-theme="dark"] #join-error{color:#ffe9a8}
+[data-theme="dark"] .divider::before,[data-theme="dark"] .divider::after{background:var(--text)}
+[data-theme="dark"] .divider span{background:var(--surface-2);border-color:#05070c;color:var(--text)}
+[data-theme="dark"] dialog{color:var(--text)}
+[data-theme="dark"] dialog::backdrop{background:rgba(0,0,0,.7)}
+/* lobby */
+[data-theme="dark"] .room-code-card{color:#16130f}
+[data-theme="dark"] .huge-code{background:#fffdf6;color:#16130f}
+[data-theme="dark"] .code-btn-group .btn-white{background:#fffdf6;color:#16130f}
+[data-theme="dark"] .code-btn-group .btn-white svg.ic *{stroke:#16130f}
+[data-theme="dark"] .player-status-card{color:var(--text)}
+[data-theme="dark"] .player-name::before{
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff6e3' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='3.6'/%3E%3Cpath d='M5 20c1.2-3.6 3.8-5.4 7-5.4s5.8 1.8 7 5.4'/%3E%3C/svg%3E") center/contain no-repeat}
+[data-theme="dark"] .player-status-card:has(.badge-gray) .player-name::before{background:none;border-color:var(--text)}
+[data-theme="dark"] .vs-divider{background:var(--yellow);color:#16130f}
+[data-theme="dark"] .player-badge{color:#16130f;border-color:#05070c}
+[data-theme="dark"] .player-badge.badge-disconnected{background:#ffb59d}
+[data-theme="dark"] .setup-card{color:var(--text)}
+[data-theme="dark"] .next-num-badge{color:#16130f;border-color:#05070c}
+[data-theme="dark"] .start-game-container{background:var(--paper)}
+[data-theme="dark"] .leave-btn{color:var(--text)}
+/* cells keep game colours + dark numbers in both themes */
+[data-theme="dark"] .grid-cell{color:#16130f;border-color:#05070c}
+[data-theme="dark"] .grid-cell.empty{--tile:#2e3650;background:#2e3650}
+[data-theme="dark"] .setup-mode .empty:hover,[data-theme="dark"] .setup-mode .empty:focus-visible{background:#39425f}
+[data-theme="dark"] .line-member::before{background:linear-gradient(to bottom right,transparent calc(50% - 1.1px),#16130f calc(50% - 1.1px) calc(50% + 1.1px),transparent calc(50% + 1.1px))}
+[data-theme="dark"] .latest{border-color:#6db3ff;box-shadow:inset 0 0 0 3px #6db3ff}
+[data-theme="dark"] .winning .cell-num{box-shadow:0 0 0 3px #6db3ff}
+/* game */
+[data-theme="dark"] .turn-banner{color:#16130f}
+[data-theme="dark"] .opp-turn{background:var(--blue);color:#fff}
+[data-theme="dark"] .turn-indicator-dot{border-color:#16130f}
+[data-theme="dark"] .bingo-progress-container{color:var(--text)}
+[data-theme="dark"] .progress-header .badge{color:#16130f;border-color:#05070c}
+[data-theme="dark"] .bingo-tile{background:var(--surface-2);color:var(--text);border-color:#05070c}
+[data-theme="dark"] .bingo-tile.struck{background:var(--pink);color:#16130f}
+[data-theme="dark"] .ticker-card{background:#0d1017;color:var(--text)}
+[data-theme="dark"] .last-called-num{color:#16130f}
+[data-theme="dark"] .play-board-card{color:var(--text)}
+[data-theme="dark"] .board-title{color:#16130f}
+[data-theme="dark"] .room-tag{color:var(--text)}
+/* result */
+[data-theme="dark"] .result-card{color:#16130f}
+[data-theme="dark"] .bg-green{background:#57c98a}
+[data-theme="dark"] .bg-pink{background:#f27d9c}
+[data-theme="dark"] .bg-blue{background:var(--hero-blue);color:var(--text)}
+[data-theme="dark"] .score-pill{background:var(--surface-2);color:var(--text);border-color:#05070c}
+[data-theme="dark"] .score-pill strong{color:#16130f}
+[data-theme="dark"] .match-score-bar{color:var(--text)}
+[data-theme="dark"] .match-pill{color:#16130f;border-color:#05070c}
+[data-theme="dark"] .match-pill.theirs{background:#7db8f0}
+[data-theme="dark"] .reveal-card{color:var(--text)}
+[data-theme="dark"] .result-ball{border-color:#05070c}
+/* toast / banner / modal */
+[data-theme="dark"] .toast,[data-theme="dark"] .conn-banner{background:var(--paper);color:var(--text)}
+[data-theme="dark"] .toast.success{background:#57c98a;color:#16130f}
+[data-theme="dark"] .toast.error,[data-theme="dark"] .conn-banner{background:#ffb59d;color:#16130f}
+[data-theme="dark"] .pulse-dot{background:#16130f}
+[data-theme="dark"] .exit-confirm-overlay{background:rgba(0,0,0,.72)}
+[data-theme="dark"] .exit-confirm-card{background:var(--surface-2);color:var(--text);border-color:#05070c;box-shadow:7px 7px 0 #000}
+[data-theme="dark"] .exit-confirm-card p{color:var(--muted)}
+[data-theme="dark"] .exit-confirm-badge{color:#16130f;border-color:#05070c}
+[data-theme="dark"] #exit-confirm-no{background:#57c98a;color:#16130f}
+[data-theme="dark"] #exit-confirm-yes{background:#ff6b74;color:#16130f}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* dark accent sections: keep mockup accent colours (override generic card) */
+[data-theme="dark"] .room-code-card{background:var(--yellow);color:#16130f}
+[data-theme="dark"] .join{background:var(--join-blue);color:var(--text)}
+[data-theme="dark"] .turn-banner.my-turn{background:var(--yellow);color:#16130f}
+[data-theme="dark"] .turn-banner.opp-turn{background:var(--blue);color:#fff}
+[data-theme="dark"] .result-card.bg-green{background:#57c98a;color:#16130f}
+[data-theme="dark"] .result-card.bg-pink{background:#f27d9c;color:#16130f}
+[data-theme="dark"] .result-card.bg-blue{background:var(--hero-blue);color:var(--text)}
+[data-theme="dark"] #btn-start-game:disabled{background:#3a4157;color:#cfc8b2}
+[data-theme="dark"] .start-game-container{background:var(--paper)}
+[data-theme="dark"] :focus-visible{outline-color:#6db3ff}
+[data-theme="dark"] ::-webkit-scrollbar{width:10px}
+[data-theme="dark"] ::-webkit-scrollbar-track{background:#141824}
+[data-theme="dark"] ::-webkit-scrollbar-thumb{background:#3a4258;border-radius:6px}
+[data-theme="dark"]{scrollbar-color:#3a4258 #141824}
+
+/* ===== polish fix pass (QA) ===== */
+/* M3: warning toast amber in both themes */
+.toast.warning{background:#ffb020;color:#16130f}
+/* placeholders readable in both themes (M2) */
+.field input::placeholder,#join-code-input::placeholder{color:#6b6656;opacity:1}
+[data-theme="dark"] .field input::placeholder,
+[data-theme="dark"] #join-code-input::placeholder{color:#b5ad97;opacity:1}
+/* M1: dark room-code chip + COPY are dark surfaces, not near-white */
+[data-theme="dark"] .huge-code{background:var(--surface-2);color:var(--text)}
+[data-theme="dark"] .code-btn-group .btn-white{background:var(--surface-2);color:var(--text)}
+[data-theme="dark"] .code-btn-group .btn-white svg.ic *{stroke:var(--text)}
+/* M5: dark opponent-turn banner white-on-blue contrast 6.1:1 */
+[data-theme="dark"] .turn-banner.opp-turn{background:#1a5fc0;color:#fff}
+/* M4: one dark shadow colour everywhere */
+[data-theme="dark"]{--shadow:4px 4px 0 #000}
+[data-theme="dark"] button:active:enabled{box-shadow:2px 2px 0 #000}
+[data-theme="dark"] .toast,[data-theme="dark"] .conn-banner,
+[data-theme="dark"] .huge-code,[data-theme="dark"] .board-title,
+[data-theme="dark"] .exit-confirm-badge{box-shadow:3px 3px 0 #000}
+[data-theme="dark"] .card{box-shadow:var(--shadow)}
+[data-theme="dark"] .leave-btn{box-shadow:3px 3px 0 #000}
+/* setup card shadow matches other cards */
+.setup-card,.play-board-card,.reveal-card{box-shadow:var(--shadow)}
+.start-game-container{box-shadow:var(--shadow)}
+@media (max-width:739px){.setup-card{box-shadow:none}}
+/* leave button: same pill in both themes, never hidden by a toast */
+.leave-btn{background:var(--paper);color:var(--ink);border:2.5px solid var(--ink);
+  border-radius:999px;box-shadow:3px 3px 0 var(--ink);padding:.28em .85em}
+.leave-btn:active{transform:translate(1px,1px);box-shadow:2px 2px 0 var(--ink)}
+[data-theme="dark"] .leave-btn{background:var(--paper);color:var(--text);border-color:#05070c}
+body:has(.toast) .leave-btn{opacity:1;pointer-events:auto}
+/* toast: wrap instead of truncating; sits above LEAVE in lobby */
+.toast,.conn-banner{height:auto;min-height:34px;white-space:normal;text-align:center;line-height:1.25}
+.toast-msg{overflow:visible;text-overflow:clip}
+body:has(#screen-lobby.active) .toast-container,
+body:has(#screen-lobby.active) .conn-banner{bottom:46px}
+@media (max-width:380px){
+  .toast,.conn-banner{min-height:31px;font-size:11.5px;padding:.35em .75em;max-width:96vw}
+}
+@media (orientation:landscape) and (max-height:530px){
+  .toast,.conn-banner{min-height:28px;padding:.25em .7em}
+  body:has(#screen-lobby.active) .toast-container,
+  body:has(#screen-lobby.active) .conn-banner{bottom:40px}
+}
+/* lobby DONE pill (NEXT label hidden by JS when grid full) */
+.next-num-pill.ready .next-num-badge{background:var(--ready);color:#16130f;
+  font-size:15px;padding:.22em .8em;letter-spacing:.04em}
+/* ticker: always one stable line */
+.ticker-card{flex-wrap:nowrap;white-space:nowrap;padding-right:.8em;min-height:2.6em}
+.ticker-label,.last-called-num,.last-caller-name{flex:none}
+@media (max-width:380px){.ticker-card{font-size:13.5px;gap:.4em;padding-inline:.55em}}
+@media (min-width:900px) and (min-height:600px){.ticker-card{padding-right:.8em}}
+/* primary button hover colour (desktop pointers) */
+@media (hover:hover){
+  #btn-create-room:enabled:hover,#btn-start-game:enabled:hover,
+  #btn-rematch:enabled:hover,#btn-join-room:enabled:hover{background:#ffe970;filter:none}
+  [data-theme="dark"] #btn-create-room:enabled:hover,
+  [data-theme="dark"] #btn-start-game:enabled:hover,
+  [data-theme="dark"] #btn-rematch:enabled:hover,
+  [data-theme="dark"] #btn-join-room:enabled:hover{background:#ffdf5e}
+}
+/* dark empty setup cells: visible border definition */
+[data-theme="dark"] .grid-cell.empty{border-color:#8b96b5}
+/* how-to dialog text is ink, not pure black (light) */
+dialog{color:var(--ink)}
+[data-theme="dark"] dialog{color:var(--text)}
+.toast-container{width:min(94vw,560px);display:flex;justify-content:center}
+.toast{max-width:100%}
+@media (max-width:380px){.toast-container{width:96vw}}
