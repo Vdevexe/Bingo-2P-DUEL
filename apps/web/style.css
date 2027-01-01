@@ -1188,3 +1188,28 @@ dialog{color:var(--ink)}
 }
 /* banner red indicator on own turn (section 6.2) */
 .my-turn .turn-indicator-dot{background:#f01827;border-color:#191612}
+
+/* ===== small-height portrait game: fit 320x568 / 360x640 exactly =====
+   Board card flexes to the leftover height and the square grid is capped
+   by min(100cqw,100cqh), so room + surrender always stay in viewport.
+   Scoped to the game screen; normal sizes keep the mockup layout. */
+@media (max-width:739px) and (max-height:700px) and (orientation:portrait){
+  body:has(#screen-game.active) .app-wrapper{gap:6px;padding:7px 10px 40px}
+  body:has(#screen-game.active) .logo-badge{font-size:18px}
+  body:has(#screen-game.active) .icon-btn{width:36px;height:36px;min-height:36px;padding:7px}
+  #screen-game.active{gap:6px;justify-content:flex-start}
+  #screen-game .turn-banner{font-size:15px;padding:.42em .5em .42em 14px}
+  #screen-game .bingo-progress-container{padding:7px 10px}
+  #screen-game .progress-header{margin-bottom:4px}
+  #screen-game .user-tag{font-size:15px}
+  #screen-game .progress-header .badge{font-size:13px;padding:.05em .55em}
+  #screen-game .progress-card--own .bingo-tiles-row{gap:5px}
+  #screen-game .progress-card--own .bingo-tile{font-size:15px;padding:.28em 0;border-radius:8px}
+  #screen-game .ticker-card{font-size:13.5px;padding:.38em .6em;min-height:0}
+  #screen-game .last-called-num{font-size:16px}
+  #screen-game .play-board-card{flex:1;min-height:0;padding:7px}
+  #screen-game .play-board-card .board-space{flex:1;min-height:0;width:100%;aspect-ratio:auto}
+  #screen-game .game-footer-bar{gap:8px}
+  #screen-game .room-tag{font-size:14px}
+  #screen-game #btn-leave-game{min-height:38px;font-size:13.5px;padding-inline:1em}
+}
