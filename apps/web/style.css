@@ -1140,13 +1140,19 @@ dialog{color:var(--ink)}
 /* Pink called = full X; green line cells = direction stroke(s) only.
    Strokes render on ::before behind the number chip (sections 9-11). */
 .grid-cell{isolation:isolate}
-.crossed{--stroke:transparent 47.6%,#191612 47.6% 52.4%,transparent 52.4%}
+/* Uniform BOLD perceived thickness: a diagonal gradient % is measured
+   along the diagonal axis (sqrt2 x cell side), so the same % renders
+   ~1.41x thicker than horizontal/vertical. Axis strokes therefore use
+   a wider band (7.9% of side) than diagonal strokes (5.6% of diagonal
+   axis = 7.9% of side) so every cut line looks equally bold. */
+.crossed{--stroke-axis:transparent 46.05%,#191612 46.05% 53.95%,transparent 53.95%;
+  --stroke-diag:transparent 47.2%,#191612 47.2% 52.8%,transparent 52.8%}
 .crossed::before{content:'';position:absolute;inset:0;z-index:0;pointer-events:none;
   background-image:var(--row,none),var(--col,none),var(--fall,none),var(--rise,none)}
-.crossed.horizontal{--row:linear-gradient(to bottom,var(--stroke))}
-.crossed.vertical{--col:linear-gradient(to right,var(--stroke))}
-.crossed.falling{--fall:linear-gradient(to bottom left,var(--stroke))}
-.crossed.rising{--rise:linear-gradient(to bottom right,var(--stroke))}
+.crossed.horizontal{--row:linear-gradient(to bottom,var(--stroke-axis))}
+.crossed.vertical{--col:linear-gradient(to right,var(--stroke-axis))}
+.crossed.falling{--fall:linear-gradient(to bottom left,var(--stroke-diag))}
+.crossed.rising{--rise:linear-gradient(to bottom right,var(--stroke-diag))}
 /* number protection: opaque tile-colour chip, no white box, no halo */
 .crossed .cell-num{position:relative;z-index:1;background:var(--tile);
   padding:.04em .11em;border-radius:25%;text-shadow:none;pointer-events:none}
