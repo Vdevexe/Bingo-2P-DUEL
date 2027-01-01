@@ -195,7 +195,7 @@ class SoundFX {
   quickFill() { if (this.gate('quickfill')) [440, 554, 659, 880].forEach((f, i) => this.playTone(f, 'triangle', 0.09, i * 0.045, 0.05)); }
   ready() { if (this.gate('ready')) { this.playTone(784, 'triangle', 0.1, 0, 0.06); this.playTone(1047, 'triangle', 0.14, 0.08, 0.06); } }
   start() { if (this.gate('start')) [523, 659, 784].forEach((f, i) => this.playTone(f, 'triangle', 0.11, i * 0.06, 0.07)); }
-  // Soft marker strokes synced to the two-stroke X animation.
+  // Soft marker stroke synced to the single diagonal cut animation.
   playStroke(delay = 0, gain = 0.05) {
     try {
       const ctx = this.ctx; if (!ctx) return;
@@ -216,7 +216,7 @@ class SoundFX {
       src.start(t); src.stop(t + 0.12);
     } catch (e) { /* ignore */ }
   }
-  marker() { if (this.gate('marker')) { this.playStroke(0, 0.055); this.playStroke(0.078, 0.05); } }
+  marker() { if (this.gate('marker')) this.playStroke(0, 0.055); }
   lineSweep() {
     if (!this.gate('linesweep')) return;
     this.playTone(500, 'sine', 0.26, 0, 0.05, 980);
@@ -927,16 +927,16 @@ function updateSetupStatusUI() {
 // 8. GAME SCREEN LOGIC (TURN, BOARD & PROGRESS)
 // ==========================================================================
 // Board animation scope (user-approved, only these two changes):
-// 1) animated two-stroke hand-drawn X on confirmed calls, both players;
+// 1) animated single diagonal cut (\ TL->BR) on confirmed calls, both players;
 // 2) smooth directional line sweep across newly completed lines.
 // Colours/markings otherwise exactly as main: yellow available, pink
-// called, pink + inset green ring completed, blue last-called, no dots.
+// called pink with single \ cut over the number, completed pink + directional
+// line over the numbers (no green ring), blue last-called, no dots.
 // Stable cells exist only so in-progress stroke animations survive
 // room_state updates without being rebuilt.
 const CELL_X_SVG =
   '<svg class="cell-mark" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
-  '<path class="mark-path p-fall" d="M8 8 L92 92" pathLength="1"/>' +
-  '<path class="mark-path p-rise" d="M92 8 L8 92" pathLength="1"/></svg>' +
+  '<path class="mark-path p-fall" d="M8 8 L92 92" pathLength="1"/></svg>' +
   '<span class="cell-num"></span>';
 
 function buildStableCells(container) {
@@ -958,7 +958,7 @@ function buildStableCells(container) {
   return cells;
 }
 
-// Completed-line membership for the green ring (unchanged from main).
+// Completed-line membership (directional sweep line distinction).
 function isLineMember(lines, row, col) {
   return lines.includes(`row-${row}`) || lines.includes(`col-${col}`) ||
     (row === col && lines.includes('diag-main')) ||
@@ -1004,7 +1004,7 @@ function updateBoardCell(cell, num, row, col, opts) {
     clearTimeout(cell._animTimer);
     const cleanup = () => cell.classList.remove('animate-cross');
     cell._animTimer = setTimeout(cleanup, 320);
-    cell.querySelector('.p-rise')?.addEventListener('animationend', cleanup, { once: true });
+    cell.querySelector('.p-fall')?.addEventListener('animationend', cleanup, { once: true });
   }
 }
 
@@ -1253,11 +1253,11 @@ function renderResultScreen(firstRender, anim = {}) {
     }
   }
 
-  renderRevealGrid(false, anim.newlyLines || new Set());
+  renderRevealGrid();
 }
 
 let revealCells = [];
-function renderRevealGrid(animateTab = false, animateLines = new Set()) {
+function renderRevealGrid() {
   const container = document.getElementById('reveal-grid-container');
   if (!container || !state.roomState) return;
   const player = state.activeRevealTab === 'me' ? state.roomState.me : state.roomState.opponent;
@@ -1283,14 +1283,13 @@ function renderRevealGrid(animateTab = false, animateLines = new Set()) {
       });
     }
   }
-  // Final directional lines; only a just-completed winning line sweeps.
-  syncLineOverlay(overlay, playerLines,
-    state.activeRevealTab === 'me' ? animateLines : new Set());
-  if (animateTab && !prefersReducedMotion()) {
-    container.animate([{ opacity: .35, transform: 'translateY(6px) scale(.995)' },
-      { opacity: 1, transform: 'translateY(0) scale(1)' }],
-      { duration: 200, easing: 'cubic-bezier(.22,1,.36,1)' });
-  }
+  // Final directional lines shown instantly in final state: no sweep or
+  // cross replay on result entry or tab switch. (The old tab fade also
+  // transformed the grid container, which trapped the number chips in a
+  // stacking context and flipped sweep/number paint order mid-fade —
+  // numbers flashed "cut" then snapped back. No animation here now:
+  // switching boards is an instant, stable swap.)
+  syncLineOverlay(overlay, playerLines);
 }
 
 // ==========================================================================
@@ -1444,7 +1443,7 @@ function initSocket() {
     sounds.marker();
     const isOpponent = callerId !== state.roomState?.me?.id;
     if (isOpponent) haptic('opponent');
-    // Locate the number on THIS player's board and draw the X now;
+    // Locate the number on THIS player's board and draw the cut now;
     // the following room_state normalises ring/latest/turn state on
     // the same stable cell without restarting the strokes.
     ensureGameCells();
@@ -2082,7 +2081,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.activeRevealTab = 'me';
       tabMy.classList.add('active');
       tabOpp.classList.remove('active');
-      renderRevealGrid(true);
+      renderRevealGrid();
     });
 
     tabOpp.addEventListener('click', () => {
@@ -2090,7 +2089,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.activeRevealTab = 'opp';
       tabOpp.classList.add('active');
       tabMy.classList.remove('active');
-      renderRevealGrid(true);
+      renderRevealGrid();
     });
   }
 
