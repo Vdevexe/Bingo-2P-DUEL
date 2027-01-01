@@ -750,7 +750,11 @@ function countPlacedCells() {
 
 function handleSetupCellClick(row, col) {
   if (state.setupGrid[row][col] !== null) {
-    showToast('ALREADY PLACED', `Number ${state.setupGrid[row][col]} is there. Tap an empty cell for ${state.setupNextNum}.`, 'warning', 1600);
+    if (state.setupNextNum > 25) {
+      showToast('GRID FULL', 'All 25 numbers are placed. You are ready!', 'success', 1600);
+    } else {
+      showToast('ALREADY PLACED', `Number ${state.setupGrid[row][col]} is there. Tap an empty cell for ${state.setupNextNum}.`, 'warning', 1600);
+    }
     return;
   }
   if (state.setupNextNum > 25) return;
