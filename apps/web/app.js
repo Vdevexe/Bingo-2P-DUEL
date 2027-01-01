@@ -835,7 +835,7 @@ function renderGameBoard() {
     } else {
       const oppName = state.roomState.opponent ? state.roomState.opponent.name : 'Opponent';
       turnBanner.className = 'card turn-banner opp-turn tilt-right';
-      turnText.textContent = `${oppName}’s turn... Waiting`;
+      turnText.textContent = `${oppName.toUpperCase()}'S TURN \u00b7 WAITING`;
     }
   }
 
@@ -904,13 +904,13 @@ function renderResultScreen(firstRender) {
       confetti.fire(120); // fire() itself respects reduced-motion
     }
     heroCard.className = 'card result-card bg-green tilt-left';
-    emoji.innerHTML = '<svg viewBox="0 0 96 76" aria-hidden="true"><g stroke="#16130f" stroke-width="4" stroke-linecap="round"><path d="M6 16l10 5M4 34h11M10 52l9-6M90 16l-10 5M92 34H81M86 52l-9-6"/></g><path d="M30 6h36v20a18 18 0 0 1-36 0z" fill="#ffc61a" stroke="#16130f" stroke-width="4" stroke-linejoin="round"/><path d="M30 11H17a13 13 0 0 0 16 15M66 11h13a13 13 0 0 1-16 15" fill="none" stroke="#16130f" stroke-width="5" stroke-linecap="round"/><path d="M48 44v7M35 70h26M39 51h18l3 19H36z" fill="#ffc61a" stroke="#16130f" stroke-width="4" stroke-linejoin="round"/><path d="M48 14l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z" fill="#fff"/></svg>'; emoji.classList.remove('result-ball');
+    emoji.innerHTML = '<svg viewBox="0 0 120 84" aria-hidden="true"><defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset=".55" stop-color="#f5b301"/><stop offset="1" stop-color="#c47f02"/></linearGradient></defs><g fill="none" stroke="#b8860b" stroke-width="3" stroke-linecap="round"><path d="M28 74C16 62 12 46 15 28M92 74c12-12 16-28 13-46"/></g><g fill="#d9a514"><ellipse cx="14" cy="24" rx="3.6" ry="7" transform="rotate(-18 14 24)"/><ellipse cx="17" cy="34" rx="4" ry="8" transform="rotate(-32 17 34)"/><ellipse cx="19" cy="50" rx="4" ry="8" transform="rotate(-48 19 50)"/><ellipse cx="21" cy="57" rx="3.6" ry="7" transform="rotate(-56 21 57)"/><ellipse cx="25" cy="64" rx="4" ry="8" transform="rotate(-62 25 64)"/><ellipse cx="106" cy="24" rx="3.6" ry="7" transform="rotate(18 106 24)"/><ellipse cx="103" cy="34" rx="4" ry="8" transform="rotate(32 103 34)"/><ellipse cx="101" cy="50" rx="4" ry="8" transform="rotate(48 101 50)"/><ellipse cx="99" cy="57" rx="3.6" ry="7" transform="rotate(56 99 57)"/><ellipse cx="95" cy="64" rx="4" ry="8" transform="rotate(62 95 64)"/></g><path d="M40 8h40v18a20 20 0 0 1-40 0z" fill="url(#gold)" stroke="#8a5d00" stroke-width="2"/><path d="M40 13H28a13 13 0 0 0 15 16M80 13h12a13 13 0 0 1-15 16" fill="none" stroke="#d9a514" stroke-width="5" stroke-linecap="round"/><ellipse cx="51" cy="19" rx="5" ry="10" fill="rgba(255,255,255,.55)" transform="rotate(-12 51 19)"/><path d="M48 8h24" stroke="#fff0b3" stroke-width="3" stroke-linecap="round"/><path d="M60 46v8M46 76h28M50 54h20l3 22H47z" fill="url(#gold)" stroke="#8a5d00" stroke-width="2" stroke-linejoin="round"/></svg>'; emoji.classList.remove('result-ball');
     title.textContent = 'BINGO! YOU WON!';
   } else {
     if (firstRender) sounds.defeat();
     heroCard.className = 'card result-card bg-pink tilt-right';
-    emoji.textContent = state.roomState.lastCalled ? state.roomState.lastCalled.number : '●';
-    emoji.classList.add('result-ball');
+    emoji.innerHTML = '<svg viewBox="0 0 120 84" aria-hidden="true"><defs><linearGradient id="silver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f6f8"/><stop offset=".55" stop-color="#b9c1ca"/><stop offset="1" stop-color="#7e8894"/></linearGradient></defs><path d="M48 4l12 24L72 4h13L66 42H54L35 4z" fill="#3a3f47"/><g fill="none" stroke="#8b96a1" stroke-width="3" stroke-linecap="round"><path d="M30 78C18 66 14 50 17 32M90 78c12-12 16-28 13-46"/></g><g fill="#9aa5b1"><ellipse cx="19" cy="38" rx="4" ry="8" transform="rotate(-32 19 38)"/><ellipse cx="21" cy="54" rx="4" ry="8" transform="rotate(-48 21 54)"/><ellipse cx="101" cy="38" rx="4" ry="8" transform="rotate(32 101 38)"/><ellipse cx="99" cy="54" rx="4" ry="8" transform="rotate(48 99 54)"/></g><circle cx="60" cy="54" r="24" fill="url(#silver)" stroke="#6e7883" stroke-width="2"/><circle cx="60" cy="54" r="18" fill="none" stroke="#eef1f4" stroke-width="2"/><text x="60" y="65" text-anchor="middle" font-size="30" font-weight="800" font-style="italic" fill="#2e343c">2</text></svg>'; emoji.classList.remove('result-ball');
+
     title.textContent = state.roomState.opponent.name + ' wins!';
   }
 
@@ -937,13 +937,15 @@ function renderResultScreen(firstRender) {
     rematchText.textContent = 'Invite a new player with code ' + state.currentRoomCode;
   } else if (myAccepted && !oppAccepted) {
     heroCard.className = 'card result-card bg-blue tilt-left';
-    emoji.innerHTML = '<svg viewBox="0 0 80 64" aria-hidden="true"><rect x="8" y="8" width="42" height="42" rx="7" fill="#fff" stroke="#16130f" stroke-width="3"/><g fill="#4da3ff"><rect x="15" y="15" width="8" height="8" rx="2"/><rect x="26" y="15" width="8" height="8" rx="2"/><rect x="37" y="15" width="8" height="8" rx="2"/><rect x="15" y="26" width="8" height="8" rx="2"/><rect x="26" y="26" width="8" height="8" rx="2"/><rect x="37" y="26" width="8" height="8" rx="2"/><rect x="15" y="37" width="8" height="8" rx="2"/><rect x="26" y="37" width="8" height="8" rx="2"/></g><circle cx="56" cy="38" r="9" fill="#2f7fe0" stroke="#16130f" stroke-width="3"/><path d="M40 60c2-8 8-12 16-12s14 4 16 12z" fill="#2f7fe0" stroke="#16130f" stroke-width="3"/></svg>'; emoji.classList.remove('result-ball');
-    title.textContent = 'WAITING FOR REMATCH';
+    emoji.innerHTML = '<svg viewBox="0 0 120 84" aria-hidden="true"><defs><linearGradient id="gold2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset=".55" stop-color="#f5b301"/><stop offset="1" stop-color="#c47f02"/></linearGradient></defs><g stroke="#d9a514" stroke-width="3" stroke-linecap="round"><path d="M30 20l-9-7M25 42H13M30 64l-9 7M90 20l9-7M95 42h12M90 64l9 7"/></g><rect x="40" y="4" width="40" height="8" rx="4" fill="url(#gold2)" stroke="#8a5d00" stroke-width="1.6"/><rect x="40" y="72" width="40" height="8" rx="4" fill="url(#gold2)" stroke="#8a5d00" stroke-width="1.6"/><path d="M45 12h30c0 13-6 19-11 24-2.4 2.4-5.6 2.4-8 0C51 31 45 25 45 12zM45 72h30c0-13-6-19-11-24-2.4-2.4-5.6-2.4-8 0C51 53 45 59 45 72z" fill="rgba(255,244,200,.55)" stroke="#8a5d00" stroke-width="2.4" stroke-linejoin="round"/><path d="M50 17h20c-.8 7-4 11-10 15-6-4-9.2-8-10-15z" fill="url(#gold2)"/><path d="M60 42v14" stroke="#e8a90c" stroke-width="2.4" stroke-linecap="round"/><path d="M49 71c2.5-8 6-12 11-12s8.5 4 11 12z" fill="url(#gold2)"/><path d="M49 16c.6 8 3 13 6 17" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="2.4" stroke-linecap="round"/></svg>'; emoji.classList.remove('result-ball');
+    title.textContent = opponent.name.toUpperCase() + "'S BOARD"; reason.textContent = 'Waiting for rematch';
+    if (!state.waitingTabShown) { state.waitingTabShown = true; state.activeRevealTab = 'opp'; document.getElementById('tab-my-board').classList.remove('active'); document.getElementById('tab-opp-board').classList.add('active'); }
     rematchBtn.disabled = true;
     rematchBtn.textContent = '◌ WAITING…';
     rematchText.textContent = 'Waiting for your opponent';
   } else {
     rematchBtn.disabled = false;
+    state.waitingTabShown = false;
     rematchBtn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3v5h-5"/></svg> REMATCH';
     if (oppAccepted) {
       rematchText.textContent = `${state.roomState.opponent.name} wants a rematch! Tap to accept.`;

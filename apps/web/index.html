@@ -50,14 +50,14 @@
 
       <!-- ================= 1. HOME SCREEN ================= -->
       <section id="screen-home" class="screen-view active">
-        <img class="mascots" src="duel.webp" alt="">
+        <div class="mascots hero-board" aria-hidden="true"><div class="hb-glow"></div><div class="hb-board"><div class="hb-letters"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div><div class="hb-grid"><i class="hb-cell lit"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell lit"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell lit"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell lit"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell"></i><i class="hb-cell lit"></i></div></div></div>
         <h1 class="tagline card">First to 5 lines wins</h1>
-        <label class="card field"><span>YOUR NICKNAME</span> <small><span id="name-count">0/5</span></small>
+        <label class="field"><span>YOUR NICKNAME</span> <small><span id="name-count">0/5</span></small>
           <input id="player-name-input" maxlength="5" placeholder="Name" autocomplete="nickname" spellcheck="false" aria-describedby="name-count">
         </label>
         <button id="btn-create-room"><span class="plus" aria-hidden="true">+</span> CREATE ROOM</button>
         <div class="divider"><span>OR</span></div>
-        <div class="card join">
+        <div class="join">
           <label for="join-code-input">ROOM CODE</label>
           <div class="join-input-row">
             <input id="join-code-input" maxlength="5" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -65,7 +65,7 @@
           </div>
           <p id="join-error" role="alert" style="display:none"></p>
         </div>
-        <button class="btn-white" id="rules"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-4.5-2-8-2v14c3.5 0 6 .4 8 2 2-1.6 4.5-2 8-2V4c-3.5 0-6 .4-8 2z"/><path d="M12 6v14"/></svg> HOW TO PLAY <span class="chev" aria-hidden="true">⌄</span></button>
+        <button class="btn-white" id="rules"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#16130f" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-4.5-2-8-2v14c3.5 0 6 .4 8 2 2-1.6 4.5-2 8-2V4c-3.5 0-6 .4-8 2z"/><path d="M12 6v14"/></svg> HOW TO PLAY <span class="chev" aria-hidden="true">›</span></button>
         <dialog id="help">
           <h2>How to play</h2>
           <p>Invite a friend with your room code. Tap squares to place 1–25 or choose Quick Fill.</p>
