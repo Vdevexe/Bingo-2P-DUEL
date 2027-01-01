@@ -1135,3 +1135,56 @@ dialog{color:var(--ink)}
 .toast-container{width:min(94vw,560px);display:flex;justify-content:center}
 .toast{max-width:100%}
 @media (max-width:380px){.toast-container{width:96vw}}
+
+/* ===== UI/UX prompt: red-dot affordance + directional markings ===== */
+/* Pink called = full X; green line cells = direction stroke(s) only.
+   Strokes render on ::before behind the number chip (sections 9-11). */
+.grid-cell{isolation:isolate}
+/* Uniform BOLD perceived thickness: a diagonal gradient % is measured
+   along the diagonal axis (sqrt2 x cell side), so the same % renders
+   ~1.41x thicker than horizontal/vertical. Axis strokes therefore use
+   a wider band (7.9% of side) than diagonal strokes (5.6% of diagonal
+   axis = 7.9% of side) so every cut line looks equally bold. */
+.crossed{--stroke-axis:transparent 46.05%,#191612 46.05% 53.95%,transparent 53.95%;
+  --stroke-diag:transparent 47.2%,#191612 47.2% 52.8%,transparent 52.8%}
+.crossed::before{content:'';position:absolute;inset:0;z-index:0;pointer-events:none;
+  background-image:var(--row,none),var(--col,none),var(--fall,none),var(--rise,none)}
+.crossed.horizontal{--row:linear-gradient(to bottom,var(--stroke-axis))}
+.crossed.vertical{--col:linear-gradient(to right,var(--stroke-axis))}
+.crossed.falling{--fall:linear-gradient(to bottom left,var(--stroke-diag))}
+.crossed.rising{--rise:linear-gradient(to bottom right,var(--stroke-diag))}
+/* number protection: opaque tile-colour chip, no white box, no halo */
+.crossed .cell-num{position:relative;z-index:1;background:var(--tile);
+  padding:.04em .11em;border-radius:25%;text-shadow:none;pointer-events:none}
+.winning .cell-num{background:var(--tile);padding:.16em .22em}
+/* dark theme: same strokes, dark ink on colourful tiles */
+[data-theme="dark"] .crossed::before{background-image:var(--row,none),var(--col,none),var(--fall,none),var(--rise,none)}
+/* eligible cells: pointer + hover; everything else plain */
+#game-grid .grid-cell[aria-disabled="false"]{cursor:pointer}
+#game-grid .grid-cell[aria-disabled="true"]{cursor:default}
+@media (hover:hover){
+  #game-grid .grid-cell[aria-disabled="false"]:hover{background:#ffe970}
+  #game-grid .grid-cell[aria-disabled="false"]:hover .cell-num{background:transparent}
+  #game-grid .grid-cell[aria-disabled="true"]:hover{filter:none}
+}
+/* glowing red dot, Option F (section 8): own turn + available only,
+   driven by aria-disabled which JS sets from full eligibility */
+#game-grid .grid-cell[aria-disabled="false"]::after{content:'';position:absolute;
+  top:7%;right:7%;width:14%;aspect-ratio:1;border-radius:50%;background:#f01827;
+  box-shadow:0 0 0 1px #ac1020,0 0 5px #ff3131;pointer-events:none;z-index:3}
+@media (prefers-reduced-motion:no-preference){
+  #game-grid .grid-cell[aria-disabled="false"]::after{animation:call-dot 1.6s ease-in-out infinite}
+  @keyframes call-dot{
+    0%,100%{transform:translateY(14%) scale(.85);
+      box-shadow:0 0 0 1px #b31120,0 0 2px rgba(255,49,49,.33)}
+    50%{transform:translateY(-8%) scale(1.08);
+      box-shadow:0 0 0 1px #c40919,0 0 6px 3px rgba(255,41,25,.7)}
+  }
+  /* BINGO letter pop + turn banner colour transition (section 14) */
+  .bingo-tile{transition:background .2s}
+  .bingo-tile.struck{animation:tile-pop .2s ease-out}
+  @keyframes tile-pop{50%{transform:scale(1.12)}}
+  .turn-banner{transition:background .2s,color .2s}
+}
+/* banner red indicator on own turn (section 6.2) */
+.my-turn .turn-indicator-dot{background:#f01827;border-color:#191612}

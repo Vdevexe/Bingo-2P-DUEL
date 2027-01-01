@@ -36,6 +36,7 @@ const state = {
   
   // Tab view for post-game reveal
   activeRevealTab: 'me', // 'me' | 'opp'
+  callPending: false, // a call_number emit awaiting server state
 };
 
 function restoreSessionId() {
@@ -767,30 +768,22 @@ function updateSetupStatusUI() {
 // ==========================================================================
 // 8. GAME SCREEN LOGIC (TURN, BOARD & PROGRESS)
 // ==========================================================================
-function completedCells(completedLines = []) {
-  // Identify cells that are part of a completed line to highlight
-  const lineCells = new Set();
-  completedLines.forEach((lineId) => {
-    if (lineId.startsWith('row-')) {
-      const r = parseInt(lineId.split('-')[1], 10);
-      for (let c = 0; c < 5; c++) lineCells.add(`${r}-${c}`);
-    } else if (lineId.startsWith('col-')) {
-      const c = parseInt(lineId.split('-')[1], 10);
-      for (let r = 0; r < 5; r++) lineCells.add(`${r}-${c}`);
-    } else if (lineId === 'diag-main') {
-      for (let i = 0; i < 5; i++) lineCells.add(`${i}-${i}`);
-    } else if (lineId === 'diag-anti') {
-      for (let i = 0; i < 5; i++) lineCells.add(`${i}-${4 - i}`);
-    }
-  });
-
-  return lineCells;
-}
-
-function markCell(cell, num, completed) {
-  cell.classList.toggle('crossed', state.calledNumbersSet.has(num));
-  cell.classList.toggle('line-member', completed);
+// Directional marking (prompt sections 9-11): pink called = full X
+// (falling + rising); green completed-line cells show only the stroke(s)
+// of the line(s) they belong to, all directions at intersections.
+function markCell(cell, num, row, col, lines = []) {
+  cell.classList.remove('crossed', 'line-member', 'latest',
+    'horizontal', 'vertical', 'falling', 'rising');
+  if (!state.calledNumbersSet.has(num)) return;
+  cell.classList.add('crossed');
   cell.classList.toggle('latest', num === state.roomState.lastCalled?.number);
+  const directions = [];
+  if (lines.includes(`row-${row}`)) directions.push('horizontal');
+  if (lines.includes(`col-${col}`)) directions.push('vertical');
+  if (row === col && lines.includes('diag-main')) directions.push('falling');
+  if (row + col === 4 && lines.includes('diag-anti')) directions.push('rising');
+  if (directions.length) cell.classList.add('line-member', ...directions);
+  else cell.classList.add('falling', 'rising'); // pink: complete X
 }
 
 function renderGameBoard() {
@@ -799,7 +792,11 @@ function renderGameBoard() {
   const myGrid = state.roomState.me.grid;
   const calledSet = state.calledNumbersSet;
   const isMyTurn = state.roomState.currentTurnPlayerId === state.roomState.me.id;
-  const lineCells = completedCells(state.roomState.me.completedLines);
+  const myLines = state.roomState.me.completedLines || [];
+  // Red-dot eligibility (prompt section 8): playing + own turn + connected
+  // + no pending call. Uncalled is checked per cell below.
+  const canCall = state.roomState.status === 'playing' && isMyTurn &&
+    Boolean(state.socket?.connected) && !state.callPending;
   container.innerHTML = '';
 
   for (let r = 0; r < 5; r++) {
@@ -812,14 +809,15 @@ function renderGameBoard() {
       cell.innerHTML = `<span class="cell-num">${num}</span>`;
       cell.dataset.number = num;
       cell.setAttribute('role', 'button');
-      cell.setAttribute('tabindex', isCrossed ? '-1' : '0');
-      cell.setAttribute('aria-label', isCrossed ? `Number ${num}, already called` : (isMyTurn ? `Call number ${num}` : `Number ${num}, waiting for opponent`));
-      cell.setAttribute('aria-disabled', String(isCrossed || !isMyTurn));
+      const eligible = canCall && !isCrossed;
+      cell.setAttribute('tabindex', eligible ? '0' : '-1');
+      cell.setAttribute('aria-label', isCrossed ? `Number ${num}, already called` : (eligible ? `Call number ${num}` : `Number ${num}, waiting for opponent`));
+      cell.setAttribute('aria-disabled', String(!eligible));
 
-      markCell(cell, num, lineCells.has(`${r}-${c}`));
+      markCell(cell, num, r, c, myLines);
       if (!isMyTurn) cell.classList.add('not-my-turn');
 
-      if (!isCrossed && isMyTurn) {
+      if (eligible) {
         cell.addEventListener('click', () => callNumber(num));
         cell.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); callNumber(num); }
@@ -836,7 +834,7 @@ function renderGameBoard() {
   if (turnBanner && turnText) {
     if (isMyTurn) {
       turnBanner.className = 'card turn-banner my-turn tilt-left';
-      turnText.textContent = 'YOUR TURN! CALL A NUMBER';
+      turnText.textContent = 'YOUR TURN \u00b7 TAP YELLOW';
     } else {
       const oppName = state.roomState.opponent ? state.roomState.opponent.name : 'Opponent';
       turnBanner.className = 'card turn-banner opp-turn tilt-right';
@@ -863,12 +861,21 @@ function updateBingoLettersProgress() {
 }
 
 function callNumber(num) {
-  if (!state.socket || !state.currentRoomCode) return;
+  if (!state.socket?.connected || !state.currentRoomCode || state.callPending) return;
+  if (state.roomState?.status !== 'playing') return;
+  if (state.roomState.currentTurnPlayerId !== state.roomState.me?.id) return;
+  if (state.calledNumbersSet.has(num)) return;
+  state.callPending = true;
   sounds.callNumber();
   state.socket.emit('call_number', {
     roomCode: state.currentRoomCode,
     number: num,
   });
+  renderGameBoard(); // dots vanish immediately while the call is pending
+  // Safety: never leave the board locked if the server reply is lost.
+  setTimeout(() => {
+    if (state.callPending) { state.callPending = false; renderGameBoard(); }
+  }, 5000);
 }
 
 // ==========================================================================
@@ -949,7 +956,7 @@ function renderRevealGrid() {
 
   const player = state.activeRevealTab === 'me' ? state.roomState.me : state.roomState.opponent;
   const gridToShow = player?.grid;
-  const lineCells = completedCells(player?.completedLines);
+  const playerLines = player?.completedLines || [];
 
   container.innerHTML = '';
 
@@ -970,7 +977,7 @@ function renderRevealGrid() {
       cell.innerHTML = `<span class="cell-num">${num}</span>`;
       cell.setAttribute('aria-label', isCrossed ? `Number ${num}, called` : `Number ${num}`);
 
-      markCell(cell, num, lineCells.has(`${r}-${c}`));
+      markCell(cell, num, r, c, playerLines);
       const surrendered = /surrender|disconnected|did not/.test(state.roomState.winReason || '');
       if (!surrendered && num === state.roomState.lastCalled?.number) cell.classList.add('winning');
       else cell.classList.remove('latest');
@@ -1031,6 +1038,8 @@ function initSocket() {
 
   socket.on('disconnect', (reason) => {
     console.warn('[Socket] Disconnected:', reason);
+    state.callPending = false;
+    if (state.roomState?.status === 'playing') renderGameBoard();
     if (connBanner && connBannerText) {
       connBannerText.textContent = 'Reconnecting to server...';
       connBanner.style.display = 'flex';
@@ -1047,6 +1056,7 @@ function initSocket() {
 
   socket.on('error_message', ({ message }) => {
     clearPending();
+    if (state.callPending) { state.callPending = false; renderGameBoard(); }
     sounds.click();
     showToast('ALERT', message, 'error');
     const joinError = document.getElementById('join-error');
@@ -1107,7 +1117,7 @@ function initSocket() {
     if (tickerName) tickerName.dataset.num = String(calledNumber);
     if (tickerName) {
       const isMe = callerId === state.roomState?.me?.id;
-      tickerName.textContent = isMe ? 'by YOU' : `by ${callerName}`;
+      tickerName.textContent = isMe ? 'by YOU' : `by\u00a0${callerName}`;
     }
 
     // If opponent called number, vibrate device and trigger screen shake!
@@ -1126,6 +1136,7 @@ function initSocket() {
 }
 
 function syncRoomState(roomData) {
+  state.callPending = false;
   const hadPrevState = Boolean(state.roomState && state.roomState.roomCode === roomData.roomCode);
   const prevOppReady = Boolean(state.roomState?.opponent?.ready);
   const prevStatus = state.roomState?.status;
@@ -1271,7 +1282,7 @@ function updateGameUI(room) {
   if (tickerNum && tickerName) {
     if (called.length) {
       tickerNum.textContent = called[called.length - 1];
-      tickerName.textContent = room.lastCalled ? 'by ' + room.lastCalled.callerName : '';
+      tickerName.textContent = room.lastCalled ? 'by\u00a0' + room.lastCalled.callerName : '';
     } else {
       tickerNum.textContent = '—';
       tickerName.textContent = 'Waiting for first turn';
